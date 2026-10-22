@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doc-Bot Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">¶</span>
+        <div>
+          <div class="brand-name">Doc-Bot</div>
+          <div class="brand-sub mono" id="site"></div>
+        </div>
+      </div>
+      <div class="side-label">Repositories</div>
+      <nav id="repo-list" class="repo-list" aria-label="Repositories"></nav>
+      <div class="mock-note">Showing mock data</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="repo-title"></h1>
+          <div class="repo-meta mono" id="repo-meta"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-dry" type="button">Dry run</button>
+          <button class="btn primary" id="btn-run" type="button">Run now</button>
+        </div>
+      </header>
+
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab" data-tab="runs" id="tab-runs">Runs</button>
+        <button role="tab" class="tab" data-tab="pages" id="tab-pages">Pages</button>
+        <button role="tab" class="tab" data-tab="settings" id="tab-settings">Settings</button>
+      </div>
+
+      <section id="view-runs" class="view" role="tabpanel"></section>
+      <section id="view-pages" class="view" role="tabpanel" hidden></section>
+      <section id="view-settings" class="view" role="tabpanel" hidden></section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="mock-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
