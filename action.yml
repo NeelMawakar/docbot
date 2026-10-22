@@ -1,0 +1,101 @@
+name: Doc-Bot
+description: Write documentation for a repository with Claude and publish it to Confluence Cloud.
+author: NeelMawakar
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  anthropic-api-key:
+    description: Anthropic API key.
+    required: true
+  confluence-base-url:
+    description: Your Confluence Cloud site, for example https://your-site.atlassian.net
+    required: false
+  confluence-email:
+    description: Email of the Atlassian account that owns the API token.
+    required: false
+  confluence-api-token:
+    description: Atlassian API token.
+    required: false
+  confluence-space-key:
+    description: Key of the Confluence space to publish into, for example ENG.
+    required: false
+  parent-page-id:
+    description: Page to nest the docs under. Defaults to the space's home page.
+    required: false
+    default: ""
+  model:
+    description: Claude model ID.
+    required: false
+    default: claude-opus-5-5
+  effort:
+    description: How hard Claude works on each page (low, medium, high, xhigh, max).
+    required: false
+    default: medium
+  include:
+    description: Only document files matching these gitignore-style patterns (comma or newline separated).
+    required: false
+    default: ""
+  exclude:
+    description: Extra patterns to skip, added to the built-in list (lock files, build output, images).
+    required: false
+    default: ""
+  module-depth:
+    description: Directory depth that defines a module. 1 means each top-level folder gets a page.
+    required: false
+    default: "1"
+  max-file-kb:
+    description: Skip files larger than this many kilobytes.
+    required: false
+    default: "200"
+  repo-name:
+    description: Name used in page titles. Defaults to the GitHub repository name.
+    required: false
+    default: ""
+  dry-run:
+    description: Write pages to ./docbot-out and upload them as a build artifact instead of publishing.
+    required: false
+    default: "false"
+  force:
+    description: Regenerate every page even if the code hasn't changed.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install Doc-Bot
+      shell: bash
+      run: pip install --quiet "${{ github.action_path }}"
+
+    - name: Generate and publish docs
+      shell: bash
+      env:
+        INPUT_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        INPUT_CONFLUENCE_BASE_URL: ${{ inputs.confluence-base-url }}
+        INPUT_CONFLUENCE_EMAIL: ${{ inputs.confluence-email }}
+        INPUT_CONFLUENCE_API_TOKEN: ${{ inputs.confluence-api-token }}
+        INPUT_CONFLUENCE_SPACE_KEY: ${{ inputs.confluence-space-key }}
+        INPUT_PARENT_PAGE_ID: ${{ inputs.parent-page-id }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_EFFORT: ${{ inputs.effort }}
+        INPUT_INCLUDE: ${{ inputs.include }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_MODULE_DEPTH: ${{ inputs.module-depth }}
+        INPUT_MAX_FILE_KB: ${{ inputs.max-file-kb }}
+        INPUT_REPO_NAME: ${{ inputs.repo-name }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_FORCE: ${{ inputs.force }}
+      run: python -m docbot --repo-root "${{ github.workspace }}"
+
+    - name: Upload dry-run pages
+      if: inputs.dry-run == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: docbot-pages
+        path: docbot-out/

@@ -1,0 +1,78 @@
+"""Command-line entry point: `python -m docbot`."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+
+from .config import Config, ConfigError
+from .confluence import ConfluenceError
+from .pipeline import run
+from .writer import WriterError
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="docbot",
+        description="Write documentation for a repo with Claude and publish it to Confluence.",
+    )
+    p.add_argument("--repo-root", help="Path to the repository to document (default: .)")
+    p.add_argument("--repo-name", help="Name used for page titles (default: GitHub repo name)")
+    p.add_argument("--model", help="Claude model ID")
+    p.add_argument("--effort", help="low, medium, high, xhigh or max")
+    p.add_argument("--module-depth", type=int, help="Directory depth that defines a module")
+    p.add_argument("--dry-run", action="store_true", help="Write pages to ./docbot-out only")
+    p.add_argument("--force", action="store_true", help="Regenerate every page")
+    p.add_argument("--out-dir", help="Folder for --dry-run output")
+    p.add_argument("-v", "--verbose", action="store_true")
+    return p.parse_args(argv)
+
+
+def build_config(args: argparse.Namespace) -> Config:
+    cfg = Config.from_env()
+    for name in ("repo_root", "repo_name", "model", "effort", "module_depth", "out_dir"):
+        value = getattr(args, name)
+        if value is not None:
+            setattr(cfg, name, value)
+    cfg.dry_run = cfg.dry_run or args.dry_run
+    cfg.force = cfg.force or args.force
+    if not cfg.repo_name:
+        cfg.repo_name = os.path.basename(os.path.abspath(cfg.repo_root))
+    return cfg
+
+
+def write_step_summary(result) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = ["## Doc-Bot", ""]
+    lines.append(f"Updated {len(result.written)} module page(s), skipped {len(result.skipped)}.")
+    lines.append("")
+    for title, url in result.urls.items():
+        lines.append(f"- [{title}]({url})" if url.startswith("http") else f"- {title}: `{url}`")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s %(message)s",
+    )
+    try:
+        result = run(build_config(args))
+    except (ConfigError, ConfluenceError, WriterError) as e:
+        print(f"::error::{e}", file=sys.stderr)
+        return 1
+    write_step_summary(result)
+    print(f"Done. Updated: {len(result.written)}, unchanged: {len(result.skipped)}")
+    for title, url in result.urls.items():
+        print(f"  {title}: {url}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,42 @@
+# Doc-Bot documents its own repository on every push to main.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Regenerate every page
+        type: boolean
+        default: false
+      dry-run:
+        description: Build pages as an artifact without publishing
+        type: boolean
+        default: false
+
+concurrency:
+  group: docbot-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    # Skip until Confluence is configured, so pushes don't fail before setup.
+    if: vars.CONFLUENCE_SPACE_KEY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          confluence-base-url: ${{ secrets.CONFLUENCE_BASE_URL }}
+          confluence-email: ${{ secrets.CONFLUENCE_EMAIL }}
+          confluence-api-token: ${{ secrets.CONFLUENCE_API_TOKEN }}
+          confluence-space-key: ${{ vars.CONFLUENCE_SPACE_KEY }}
+          parent-page-id: ${{ vars.CONFLUENCE_PARENT_PAGE_ID }}
+          force: ${{ inputs.force || 'false' }}
+          dry-run: ${{ inputs.dry-run || 'false' }}

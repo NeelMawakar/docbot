@@ -1,0 +1,125 @@
+# Doc-Bot
+
+Doc-Bot keeps your code documentation in Confluence up to date without anyone writing it by hand. On every push to `main`, a GitHub Action reads the repository, has Claude write a page for each module plus an overview, and publishes them to Confluence Cloud.
+
+```
+push to main
+  -> scan      list tracked files, skip lock files, build output and binaries, group by folder
+  -> diff      hash each module and skip the ones whose code hasn't changed
+  -> write     Claude writes a page for each changed module, then the overview
+  -> publish   create or update the pages in Confluence and save the new hashes
+```
+
+The pages come out like this in Confluence:
+
+```
+<parent page>
+└── my-repo                  overview: what it does, architecture, module map, getting started
+    ├── my-repo / Top-level files
+    ├── my-repo / src
+    └── my-repo / lib
+```
+
+Each module page has the same sections: Purpose, Key components, Public interface, How it works, Dependencies, Usage example, and Gotchas.
+
+## Setup
+
+### 1. Get the credentials
+
+| What | Where to get it |
+|---|---|
+| Anthropic API key | [console.anthropic.com](https://console.anthropic.com) → API keys |
+| Atlassian API token | [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens) → Create API token |
+| Confluence site URL | Your site, for example `https://your-site.atlassian.net` |
+| Space key | Open the space → Space settings. The key is also in the URL: `/wiki/spaces/ENG/...` |
+| Parent page ID (optional) | Open the page → ••• → Page information. The ID is in the URL. Without it, pages go under the space's home page. |
+
+The Atlassian account behind the token needs permission to create and edit pages in that space.
+
+### 2. Add them to the repo you want documented
+
+In that repo, go to **Settings → Secrets and variables → Actions**.
+
+Secrets:
+- `ANTHROPIC_API_KEY`
+- `CONFLUENCE_BASE_URL`
+- `CONFLUENCE_EMAIL`
+- `CONFLUENCE_API_TOKEN`
+
+Variables:
+- `CONFLUENCE_SPACE_KEY`
+- `CONFLUENCE_PARENT_PAGE_ID` (optional)
+
+Never commit these values to a file.
+
+### 3. Add the workflow
+
+Copy [`examples/consumer-workflow.yml`](examples/consumer-workflow.yml) to `.github/workflows/docs.yml` in that repo.
+
+Doc-Bot is a private repository, so other repos need permission to use it. In this repo, go to **Settings → Actions → General → Access** and choose "Accessible from repositories owned by the user".
+
+### 4. Run it
+
+Push to `main`, or open the **Actions** tab → **Docs** → **Run workflow**. The run summary links to every page it wrote.
+
+This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows/docs.yml). That workflow is skipped until the `CONFLUENCE_SPACE_KEY` variable is set.
+
+## Inputs
+
+| Input | Default | What it does |
+|---|---|---|
+| `anthropic-api-key` | required | Anthropic API key |
+| `confluence-base-url` | required unless dry run | `https://your-site.atlassian.net` |
+| `confluence-email` | required unless dry run | Email of the Atlassian account that owns the token |
+| `confluence-api-token` | required unless dry run | Atlassian API token |
+| `confluence-space-key` | required unless dry run | Space to publish into |
+| `parent-page-id` | space home page | Page to nest the docs under |
+| `model` | `claude-opus-5-5` | Claude model ID |
+| `effort` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`. Higher means more thorough pages, more tokens and slower runs. |
+| `include` | everything | Only document files that match these gitignore-style patterns, for example `src/**, lib/**` |
+| `exclude` | built-in list | Extra patterns to skip, added to the built-in list of lock files, build output, images and `.env` files |
+| `module-depth` | `1` | `1` gives each top-level folder a page. `2` gives each second-level folder a page. |
+| `max-file-kb` | `200` | Skip files larger than this |
+| `repo-name` | GitHub repo name | Name used in page titles |
+| `dry-run` | `false` | Build the pages and upload them as a build artifact, without publishing |
+| `force` | `false` | Regenerate every page, even ones whose code hasn't changed |
+
+## How changes are detected
+
+Each module page stores a hash of its files in a Confluence page property named `docbot-state`. On the next run, Doc-Bot skips any module whose hash still matches, so a push that touches one folder costs one module request and one overview request. Changing `model` or `effort`, or upgrading to a Doc-Bot release with new prompts, regenerates every page.
+
+Doc-Bot overwrites its pages on every update, and each page says so at the top. Put hand-written notes on separate pages.
+
+## Cost
+
+Each changed module is one Claude request, and the overview is one more. A module with more than about 300,000 characters of source is summarized in parts first, which takes one extra request per part. To keep costs down:
+- Use `include` to limit Doc-Bot to the code that matters.
+- Use `exclude` to skip tests, fixtures and generated files.
+- Lower `effort`.
+
+If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
+
+## Running locally
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -e ".[dev]"      # on macOS or Linux: .venv/bin/pip
+export ANTHROPIC_API_KEY=...               # your own key, in your shell only
+python -m docbot --repo-root . --dry-run   # writes pages to ./docbot-out instead of publishing
+```
+
+To publish from your machine, set the `INPUT_CONFLUENCE_*` environment variables that [`action.yml`](action.yml) uses and drop `--dry-run`.
+
+## Development
+
+```bash
+ruff check .
+pytest
+```
+
+Code layout:
+- `docbot/scanner.py`: finds files and groups them into modules
+- `docbot/writer.py`: the Claude prompts and requests
+- `docbot/render.py`: converts Markdown to Confluence storage format
+- `docbot/confluence.py`: the Confluence v2 REST client
+- `docbot/pipeline.py`: runs the steps in order

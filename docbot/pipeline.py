@@ -1,0 +1,148 @@
+"""Scan the repo, write docs for changed modules, and publish them."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import Config
+from .confluence import Confluence
+from .render import build_page, info_panel
+from .scanner import ROOT_MODULE, Module, scan
+from .writer import PROMPT_VERSION, Writer
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Result:
+    written: list[str] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    urls: dict[str, str] = field(default_factory=dict)
+
+
+def module_title(repo: str, module: str) -> str:
+    label = "Top-level files" if module == ROOT_MODULE else module
+    return f"{repo} / {label}"
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower() or "page"
+
+
+def _hash_salt(cfg: Config) -> str:
+    return f"v{PROMPT_VERSION}|{cfg.model}|{cfg.effort}"
+
+
+def overview_hash(modules: list[Module], salt: str) -> str:
+    h = hashlib.sha256(salt.encode())
+    for m in modules:
+        h.update(m.name.encode() + b"=" + m.content_hash(salt).encode() + b"\n")
+    return h.hexdigest()
+
+
+class _DryRunPublisher:
+    """Writes pages to a local folder instead of Confluence."""
+
+    def __init__(self, out_dir: str):
+        self.out = Path(out_dir)
+        self.out.mkdir(parents=True, exist_ok=True)
+
+    def save(self, title: str, markdown: str, storage: str) -> str:
+        base = self.out / _slug(title)
+        base.with_suffix(".md").write_text(f"# {title}\n\n{markdown}\n", encoding="utf-8")
+        base.with_suffix(".html").write_text(storage, encoding="utf-8")
+        return str(base.with_suffix(".html"))
+
+
+def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None = None) -> Result:
+    cfg.validate()
+    salt = _hash_salt(cfg)
+    result = Result()
+
+    modules = scan(cfg.repo_root, cfg.include, cfg.exclude, cfg.module_depth, cfg.max_file_kb)
+    if not modules:
+        log.warning("No source files matched. Check the include and exclude patterns.")
+        return result
+    log.info("Found %d modules in %s", len(modules), cfg.repo_name)
+
+    writer = writer or Writer(cfg.anthropic_api_key, cfg.model, cfg.effort)
+    repo = cfg.repo_name
+    overview_title = repo
+
+    if cfg.dry_run:
+        dry = _DryRunPublisher(cfg.out_dir)
+        summaries = {}
+        for m in modules:
+            log.info("Writing %s (%d files)", m.name, len(m.files))
+            doc = writer.document_module(m, repo)
+            title = module_title(repo, m.name)
+            storage = build_page(doc.markdown, repo, cfg.commit_sha)
+            result.urls[title] = dry.save(title, doc.markdown, storage)
+            result.written.append(m.name)
+            summaries[m.name] = doc.summary
+        top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
+        md = writer.document_overview(repo, summaries, top)
+        result.urls[overview_title] = dry.save(
+            overview_title, md, build_page(md, repo, cfg.commit_sha)
+        )
+        return result
+
+    conf = confluence or Confluence(
+        cfg.confluence_base_url, cfg.confluence_email, cfg.confluence_api_token
+    )
+    space_id, homepage_id = conf.space(cfg.confluence_space_key)
+    parent_id = cfg.parent_page_id or homepage_id
+    message = f"Doc-Bot update from {cfg.commit_sha[:7] or 'manual run'}"
+
+    # The overview page is the parent of every module page, so it has to exist first.
+    overview = conf.find_page(space_id, overview_title)
+    if overview is None:
+        overview, _ = conf.upsert_page(
+            space_id,
+            parent_id,
+            overview_title,
+            info_panel("Doc-Bot is generating this documentation. Check back in a few minutes."),
+            message,
+        )
+
+    summaries: dict[str, str] = {}
+    changed = False
+    for m in modules:
+        title = module_title(repo, m.name)
+        digest = m.content_hash(salt)
+        existing = conf.find_page(space_id, title)
+        if existing and not cfg.force:
+            state = conf.get_state(existing.id)
+            if state.get("hash") == digest:
+                log.info("Unchanged: %s", m.name)
+                summaries[m.name] = state.get("summary", "")
+                result.skipped.append(m.name)
+                result.urls[title] = existing.url
+                continue
+
+        log.info("Writing %s (%d files)", m.name, len(m.files))
+        doc = writer.document_module(m, repo)
+        body = build_page(doc.markdown, repo, cfg.commit_sha)
+        if existing:
+            page = conf.update_page(existing, body, message)
+        else:
+            page = conf.create_page(space_id, overview.id, title, body)
+        conf.set_state(page.id, {"hash": digest, "summary": doc.summary})
+        summaries[m.name] = doc.summary
+        result.written.append(m.name)
+        result.urls[title] = page.url
+        changed = True
+
+    ov_digest = overview_hash(modules, salt)
+    if changed or cfg.force or conf.get_state(overview.id).get("hash") != ov_digest:
+        log.info("Writing overview")
+        top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
+        md = writer.document_overview(repo, summaries, top)
+        overview = conf.update_page(overview, build_page(md, repo, cfg.commit_sha), message)
+        conf.set_state(overview.id, {"hash": ov_digest})
+    result.urls[overview_title] = overview.url
+    return result

@@ -1,0 +1,153 @@
+"""A small Confluence Cloud REST v2 client: just what Doc-Bot needs."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import requests
+
+STATE_PROPERTY = "docbot-state"
+_IDEMPOTENT = {"GET", "PUT", "DELETE"}
+
+
+class ConfluenceError(RuntimeError):
+    pass
+
+
+@dataclass
+class Page:
+    id: str
+    title: str
+    version: int
+    url: str = ""
+
+
+class Confluence:
+    def __init__(
+        self,
+        base_url: str,
+        email: str,
+        api_token: str,
+        session: requests.Session | None = None,
+        max_retries: int = 4,
+        backoff: float = 2.0,
+    ):
+        self.api = base_url.rstrip("/") + "/wiki/api/v2"
+        self.site = base_url.rstrip("/") + "/wiki"
+        self.s = session or requests.Session()
+        self.s.auth = (email, api_token)
+        self.s.headers.update({"Accept": "application/json", "Content-Type": "application/json"})
+        self.max_retries = max_retries
+        self.backoff = backoff
+
+    # -- HTTP ---------------------------------------------------------------
+
+    def _request(self, method: str, path: str, **kwargs) -> dict:
+        url = self.api + path
+        for attempt in range(self.max_retries + 1):
+            r = self.s.request(method, url, timeout=60, **kwargs)
+            # A 429 was never processed, so it is safe to retry any method. A 5xx on a
+            # POST might have created the page, so only idempotent calls retry on 5xx.
+            retryable = r.status_code == 429 or (r.status_code >= 500 and method in _IDEMPOTENT)
+            if retryable and attempt < self.max_retries:
+                wait = float(r.headers.get("Retry-After") or self.backoff * 2**attempt)
+                time.sleep(min(wait, 60))
+                continue
+            if r.status_code >= 400:
+                raise ConfluenceError(
+                    f"{method} {path} failed with {r.status_code}: {r.text[:500]}"
+                )
+            return r.json() if r.content else {}
+        raise ConfluenceError(f"{method} {path} failed after {self.max_retries} retries")
+
+    def _page(self, data: dict) -> Page:
+        webui = (data.get("_links") or {}).get("webui", "")
+        return Page(
+            id=str(data["id"]),
+            title=data["title"],
+            version=int((data.get("version") or {}).get("number", 1)),
+            url=self.site + webui if webui else "",
+        )
+
+    # -- Spaces and pages ---------------------------------------------------
+
+    def space(self, key: str) -> tuple[str, str]:
+        """Return (space id, homepage id) for a space key."""
+        data = self._request("GET", "/spaces", params={"keys": key, "limit": 1})
+        results = data.get("results") or []
+        if not results:
+            raise ConfluenceError(
+                f"Space '{key}' not found, or the API token's account can't see it"
+            )
+        return str(results[0]["id"]), str(results[0].get("homepageId") or "")
+
+    def find_page(self, space_id: str, title: str) -> Page | None:
+        data = self._request(
+            "GET",
+            "/pages",
+            params={"space-id": space_id, "title": title, "status": "current", "limit": 5},
+        )
+        for p in data.get("results") or []:
+            if p.get("title") == title:
+                return self._page(p)
+        return None
+
+    def create_page(self, space_id: str, parent_id: str, title: str, body: str) -> Page:
+        payload = {
+            "spaceId": space_id,
+            "status": "current",
+            "title": title,
+            "body": {"representation": "storage", "value": body},
+        }
+        if parent_id:
+            payload["parentId"] = parent_id
+        return self._page(self._request("POST", "/pages", json=payload))
+
+    def update_page(self, page: Page, body: str, message: str) -> Page:
+        payload = {
+            "id": page.id,
+            "status": "current",
+            "title": page.title,
+            "body": {"representation": "storage", "value": body},
+            "version": {"number": page.version + 1, "message": message},
+        }
+        return self._page(self._request("PUT", f"/pages/{page.id}", json=payload))
+
+    def upsert_page(
+        self, space_id: str, parent_id: str, title: str, body: str, message: str
+    ) -> tuple[Page, bool]:
+        """Create the page or update it in place. Returns (page, created)."""
+        existing = self.find_page(space_id, title)
+        if existing:
+            return self.update_page(existing, body, message), False
+        return self.create_page(space_id, parent_id, title, body), True
+
+    # -- Doc-Bot state (content hash + summary) stored as a page property ---
+
+    def _state_prop(self, page_id: str) -> dict | None:
+        data = self._request("GET", f"/pages/{page_id}/properties", params={"key": STATE_PROPERTY})
+        results = data.get("results") or []
+        return results[0] if results else None
+
+    def get_state(self, page_id: str) -> dict:
+        prop = self._state_prop(page_id)
+        value = prop.get("value") if prop else None
+        return value if isinstance(value, dict) else {}
+
+    def set_state(self, page_id: str, state: dict) -> None:
+        prop = self._state_prop(page_id)
+        if prop is None:
+            self._request(
+                "POST", f"/pages/{page_id}/properties", json={"key": STATE_PROPERTY, "value": state}
+            )
+            return
+        self._request(
+            "PUT",
+            f"/pages/{page_id}/properties/{prop['id']}",
+            json={
+                "key": STATE_PROPERTY,
+                "value": state,
+                "version": {"number": int(prop["version"]["number"]) + 1},
+            },
+        )

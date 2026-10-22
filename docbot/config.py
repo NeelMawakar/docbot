@@ -1,0 +1,131 @@
+"""Run configuration, read from GitHub Action inputs (env vars) or CLI flags."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+DEFAULT_EXCLUDE = [
+    ".git/",
+    ".github/",
+    "node_modules/",
+    "vendor/",
+    "dist/",
+    "build/",
+    "__pycache__/",
+    ".venv/",
+    "venv/",
+    "*.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "*.min.js",
+    "*.map",
+    "*.svg",
+    "*.png",
+    "*.jpg",
+    "*.jpeg",
+    "*.gif",
+    "*.ico",
+    "*.pdf",
+    "*.zip",
+    ".env",
+    ".env.*",
+]
+
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+
+
+class ConfigError(ValueError):
+    """Raised when required settings are missing or invalid."""
+
+
+def _split_patterns(raw: str) -> list[str]:
+    parts = raw.replace(",", "\n").splitlines()
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _truthy(raw: str) -> bool:
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass
+class Config:
+    repo_root: str = "."
+    repo_name: str = ""
+    commit_sha: str = ""
+
+    anthropic_api_key: str = ""
+    model: str = "claude-opus-5-5"
+    effort: str = "medium"
+
+    confluence_base_url: str = ""
+    confluence_email: str = ""
+    confluence_api_token: str = ""
+    confluence_space_key: str = ""
+    parent_page_id: str = ""
+
+    include: list[str] = field(default_factory=list)
+    exclude: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDE))
+    module_depth: int = 1
+    max_file_kb: int = 200
+
+    dry_run: bool = False
+    force: bool = False
+    out_dir: str = "docbot-out"
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> Config:
+        """Build config from the INPUT_* variables a composite action sets, plus GitHub defaults."""
+        env = dict(os.environ if env is None else env)
+
+        def get(name: str, default: str = "") -> str:
+            return env.get(f"INPUT_{name.upper().replace('-', '_')}", default).strip()
+
+        repo_full = env.get("GITHUB_REPOSITORY", "")
+        cfg = cls(
+            repo_root=get("repo-root", ".") or ".",
+            repo_name=get("repo-name") or repo_full.split("/")[-1],
+            commit_sha=env.get("GITHUB_SHA", ""),
+            anthropic_api_key=get("anthropic-api-key") or env.get("ANTHROPIC_API_KEY", ""),
+            model=get("model") or cls.model,
+            effort=get("effort") or cls.effort,
+            confluence_base_url=get("confluence-base-url").rstrip("/"),
+            confluence_email=get("confluence-email"),
+            confluence_api_token=get("confluence-api-token"),
+            confluence_space_key=get("confluence-space-key"),
+            parent_page_id=get("parent-page-id"),
+            module_depth=int(get("module-depth", "1") or 1),
+            max_file_kb=int(get("max-file-kb", "200") or 200),
+            dry_run=_truthy(get("dry-run", "false")),
+            force=_truthy(get("force", "false")),
+        )
+        if inc := get("include"):
+            cfg.include = _split_patterns(inc)
+        if exc := get("exclude"):
+            cfg.exclude = cfg.exclude + _split_patterns(exc)
+        return cfg
+
+    def validate(self) -> None:
+        missing = []
+        if not self.repo_name:
+            missing.append("repo-name")
+        if not self.anthropic_api_key:
+            missing.append("anthropic-api-key")
+        if not self.dry_run:
+            for name in (
+                "confluence_base_url",
+                "confluence_email",
+                "confluence_api_token",
+                "confluence_space_key",
+            ):
+                if not getattr(self, name):
+                    missing.append(name.replace("_", "-"))
+        if missing:
+            raise ConfigError("Missing required settings: " + ", ".join(missing))
+        if self.effort not in EFFORT_LEVELS:
+            raise ConfigError(f"effort must be one of {', '.join(EFFORT_LEVELS)}")
+        if self.module_depth < 1:
+            raise ConfigError("module-depth must be 1 or more")
+        if self.confluence_base_url and not self.confluence_base_url.startswith("https://"):
+            raise ConfigError("confluence-base-url must start with https://")

@@ -1,0 +1,39 @@
+# Copy this file to .github/workflows/docs.yml in any repo you want documented.
+# Needs the repo secrets ANTHROPIC_API_KEY, CONFLUENCE_BASE_URL, CONFLUENCE_EMAIL and
+# CONFLUENCE_API_TOKEN, and the repo variable CONFLUENCE_SPACE_KEY.
+#
+# docbot is a private repo. To use it from another repo, open docbot's
+# Settings > Actions > General > Access and allow repositories you own to use it.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: docbot-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: NeelMawakar/docbot@v1
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          confluence-base-url: ${{ secrets.CONFLUENCE_BASE_URL }}
+          confluence-email: ${{ secrets.CONFLUENCE_EMAIL }}
+          confluence-api-token: ${{ secrets.CONFLUENCE_API_TOKEN }}
+          confluence-space-key: ${{ vars.CONFLUENCE_SPACE_KEY }}
+          # Optional:
+          # parent-page-id: "123456"
+          # include: "src/**, lib/**"
+          # exclude: "tests/**"
+          # module-depth: "2"
+          # effort: high

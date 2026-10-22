@@ -1,0 +1,88 @@
+import json
+
+import pytest
+import responses
+
+from docbot.confluence import STATE_PROPERTY, Confluence, ConfluenceError
+
+BASE = "https://example.atlassian.net"
+API = BASE + "/wiki/api/v2"
+
+
+@pytest.fixture
+def conf():
+    return Confluence(BASE, "me@example.com", "token", backoff=0)
+
+
+@responses.activate
+def test_space_lookup(conf):
+    responses.get(f"{API}/spaces", json={"results": [{"id": 42, "homepageId": 7}]})
+    assert conf.space("ENG") == ("42", "7")
+    assert "keys=ENG" in responses.calls[0].request.url
+
+
+@responses.activate
+def test_space_missing(conf):
+    responses.get(f"{API}/spaces", json={"results": []})
+    with pytest.raises(ConfluenceError, match="not found"):
+        conf.space("NOPE")
+
+
+@responses.activate
+def test_upsert_creates_then_updates(conf):
+    responses.get(f"{API}/pages", json={"results": []})
+    responses.post(
+        f"{API}/pages",
+        json={"id": "100", "title": "T", "version": {"number": 1}, "_links": {"webui": "/x"}},
+    )
+    page, created = conf.upsert_page("42", "7", "T", "<p>a</p>", "msg")
+    assert created and page.id == "100" and page.url == BASE + "/wiki/x"
+    sent = json.loads(responses.calls[1].request.body)
+    assert sent["parentId"] == "7"
+    assert sent["body"]["representation"] == "storage"
+
+    responses.replace(
+        responses.GET,
+        f"{API}/pages",
+        json={"results": [{"id": "100", "title": "T", "version": {"number": 3}}]},
+    )
+    responses.put(f"{API}/pages/100", json={"id": "100", "title": "T", "version": {"number": 4}})
+    page, created = conf.upsert_page("42", "7", "T", "<p>b</p>", "msg")
+    assert not created and page.version == 4
+    assert json.loads(responses.calls[-1].request.body)["version"]["number"] == 4
+
+
+@responses.activate
+def test_state_create_and_update(conf):
+    responses.get(f"{API}/pages/1/properties", json={"results": []})
+    responses.post(f"{API}/pages/1/properties", json={})
+    conf.set_state("1", {"hash": "abc"})
+    assert json.loads(responses.calls[-1].request.body) == {
+        "key": STATE_PROPERTY,
+        "value": {"hash": "abc"},
+    }
+
+    responses.replace(
+        responses.GET,
+        f"{API}/pages/1/properties",
+        json={"results": [{"id": "9", "value": {"hash": "abc"}, "version": {"number": 2}}]},
+    )
+    assert conf.get_state("1") == {"hash": "abc"}
+    responses.put(f"{API}/pages/1/properties/9", json={})
+    conf.set_state("1", {"hash": "def"})
+    assert json.loads(responses.calls[-1].request.body)["version"]["number"] == 3
+
+
+@responses.activate
+def test_retries_429_then_succeeds(conf):
+    responses.get(f"{API}/spaces", status=429)
+    responses.get(f"{API}/spaces", json={"results": [{"id": 1}]})
+    assert conf.space("ENG")[0] == "1"
+
+
+@responses.activate
+def test_post_not_retried_on_500(conf):
+    responses.post(f"{API}/pages", status=500)
+    with pytest.raises(ConfluenceError):
+        conf.create_page("1", "", "T", "b")
+    assert len(responses.calls) == 1
