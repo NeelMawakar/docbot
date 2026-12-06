@@ -117,6 +117,13 @@ def _chunks(files: list[SourceFile], budget: int) -> list[list[SourceFile]]:
     return chunks
 
 
+def estimate_requests(module: Module) -> int:
+    """How many Claude requests documenting this module takes, matching document_module."""
+    if module.total_chars <= MODULE_CHAR_BUDGET:
+        return 1
+    return len(_chunks(module.files, MODULE_CHAR_BUDGET)) + 1
+
+
 def extract_summary(md: str, limit: int = 600) -> str:
     """The text of the "Purpose" section, used to build the overview page."""
     m = re.search(r"^##\s*Purpose\s*\n(.*?)(?=^##\s|\Z)", md, re.DOTALL | re.MULTILINE)

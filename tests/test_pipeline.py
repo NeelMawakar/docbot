@@ -3,7 +3,7 @@ import pytest
 from docbot import __main__ as cli
 from docbot.config import Config
 from docbot.confluence import Page
-from docbot.pipeline import NO_SUMMARY, Result, module_title, run
+from docbot.pipeline import NO_SUMMARY, Result, module_title, plan, run
 from docbot.writer import ContentError, Writer, WriterError
 from tests.conftest import FakeAnthropic
 
@@ -164,3 +164,46 @@ def test_dry_run_writes_files(sample_repo, tmp_path):
     run(cfg, writer=Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic()))
     names = sorted(p.name for p in out.iterdir())
     assert "sample.html" in names and "sample-lib.md" in names
+
+
+def test_plan_counts_requests_without_credentials(sample_repo):
+    cfg = Config(repo_root=str(sample_repo), repo_name="sample", plan=True)
+    rows = plan(cfg)
+    assert [(r.module, r.files, r.requests) for r in rows] == [
+        ("(root)", 1, 1),
+        ("lib", 1, 1),
+        ("src", 2, 1),
+        ("(overview)", 0, 1),
+    ]
+
+
+def test_plan_counts_extra_requests_for_large_modules(tmp_path, monkeypatch):
+    monkeypatch.setattr("docbot.writer.MODULE_CHAR_BUDGET", 10)
+    (tmp_path / "big").mkdir()
+    for name in "abc":
+        (tmp_path / "big" / f"{name}.py").write_text("x" * 8)
+    cfg = Config(repo_root=str(tmp_path), repo_name="r", plan=True)
+    rows = plan(cfg)
+    assert rows[0].requests == 4  # three parts plus the final page
+
+
+def test_plan_with_no_files_is_empty(tmp_path):
+    assert plan(Config(repo_root=str(tmp_path), repo_name="r", plan=True)) == []
+
+
+def test_plan_cli_needs_no_keys_and_makes_no_calls(sample_repo, monkeypatch, capsys):
+    for var in ("ANTHROPIC_API_KEY", "INPUT_ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+    def boom(*a, **kw):
+        raise AssertionError("must not call Claude or Confluence")
+
+    monkeypatch.setattr(cli, "run", boom)
+    assert cli.main(["--repo-root", str(sample_repo), "--plan"]) == 0
+    out = capsys.readouterr().out
+    assert "src" in out and "Total" in out and "(overview)" in out
+
+
+def test_plan_cli_reports_no_files(tmp_path, capsys):
+    assert cli.main(["--repo-root", str(tmp_path), "--plan"]) == 0
+    assert "No source files matched" in capsys.readouterr().out

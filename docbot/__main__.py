@@ -9,7 +9,7 @@ import sys
 
 from .config import Config, ConfigError
 from .confluence import ConfluenceError
-from .pipeline import run
+from .pipeline import plan, run
 from .writer import WriterError
 
 
@@ -24,6 +24,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--effort", help="low, medium, high, xhigh or max")
     p.add_argument("--module-depth", type=int, help="Directory depth that defines a module")
     p.add_argument("--dry-run", action="store_true", help="Write pages to ./docbot-out only")
+    p.add_argument(
+        "--plan",
+        action="store_true",
+        help="List modules and estimated Claude requests, without calling Claude or Confluence",
+    )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -38,6 +43,7 @@ def build_config(args: argparse.Namespace) -> Config:
             setattr(cfg, name, value)
     cfg.dry_run = cfg.dry_run or args.dry_run
     cfg.force = cfg.force or args.force
+    cfg.plan = args.plan
     if not cfg.repo_name:
         cfg.repo_name = os.path.basename(os.path.abspath(cfg.repo_root))
     return cfg
@@ -60,6 +66,21 @@ def write_step_summary(result) -> None:
         f.write("\n".join(lines) + "\n")
 
 
+def print_plan(rows) -> None:
+    if not rows:
+        print("No source files matched. Check the include and exclude patterns.")
+        return
+    width = max(len(r.module) for r in rows)
+    print(f"{'Module'.ljust(width)}  Files  Requests")
+    for r in rows:
+        files = str(r.files) if r.files else "-"
+        print(f"{r.module.ljust(width)}  {files:>5}  {r.requests:>8}")
+    total_files = sum(r.files for r in rows)
+    total_requests = sum(r.requests for r in rows)
+    print(f"{'Total'.ljust(width)}  {total_files:>5}  {total_requests:>8}")
+    print("Worst case: unchanged modules are skipped on real runs.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(
@@ -67,7 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(message)s",
     )
     try:
-        result = run(build_config(args))
+        if (cfg := build_config(args)).plan:
+            print_plan(plan(cfg))
+            return 0
+        result = run(cfg)
     except (ConfigError, ConfluenceError, WriterError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1

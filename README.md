@@ -105,6 +105,10 @@ Each changed module is one Claude request, and the overview is one more. A modul
 
 If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
 
+## Planning a run
+
+`python -m docbot --plan` lists each module, its file count and how many Claude requests documenting it would take, plus one for the overview. It needs no API key or Confluence settings and makes no network calls. The numbers are a worst case: it can't see Confluence, so it counts modules that a real run would skip as unchanged.
+
 ## Running locally
 
 ```bash

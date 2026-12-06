@@ -81,6 +81,7 @@ class Config:
 
     dry_run: bool = False
     force: bool = False
+    plan: bool = False
     out_dir: str = "docbot-out"
 
     @classmethod
@@ -119,9 +120,9 @@ class Config:
         missing = []
         if not self.repo_name:
             missing.append("repo-name")
-        if not self.anthropic_api_key:
+        if not self.anthropic_api_key and not self.plan:
             missing.append("anthropic-api-key")
-        if not self.dry_run:
+        if not self.dry_run and not self.plan:
             for name in (
                 "confluence_base_url",
                 "confluence_email",

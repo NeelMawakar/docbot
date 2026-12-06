@@ -12,7 +12,7 @@ from .config import Config
 from .confluence import Confluence
 from .render import build_page, info_panel
 from .scanner import ROOT_MODULE, Module, scan
-from .writer import PROMPT_VERSION, ContentError, Writer
+from .writer import PROMPT_VERSION, ContentError, Writer, estimate_requests
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +25,28 @@ class Result:
     skipped: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)  # module name -> reason
     urls: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class PlanRow:
+    module: str
+    files: int
+    requests: int
+
+
+def plan(cfg: Config) -> list[PlanRow]:
+    """What a full run would document, without calling Claude or Confluence.
+
+    Without Confluence there is no way to know which modules are unchanged, so every
+    module is counted. The overview adds one more request, shown as its own row.
+    """
+    cfg.validate()
+    modules = scan(cfg.repo_root, cfg.include, cfg.exclude, cfg.module_depth, cfg.max_file_kb)
+    if not modules:
+        return []
+    rows = [PlanRow(m.name, len(m.files), estimate_requests(m)) for m in modules]
+    rows.append(PlanRow("(overview)", 0, 1))
+    return rows
 
 
 def module_title(repo: str, module: str) -> str:
