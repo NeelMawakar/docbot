@@ -56,8 +56,6 @@ Never commit these values to a file.
 
 Copy [`examples/consumer-workflow.yml`](examples/consumer-workflow.yml) to `.github/workflows/docs.yml` in that repo.
 
-Doc-Bot is a private repository, so other repos need permission to use it. In this repo, go to **Settings → Actions → General → Access** and choose "Accessible from repositories owned by the user".
-
 ### 4. Run it
 
 Push to `main`, or open the **Actions** tab → **Docs** → **Run workflow**. The run summary links to every page it wrote.
