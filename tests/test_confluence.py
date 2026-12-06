@@ -3,6 +3,7 @@ import time
 from email.utils import formatdate
 
 import pytest
+import requests
 import responses
 
 from docbot.confluence import (
@@ -94,6 +95,30 @@ def test_retry_after_accepts_seconds_and_dates():
     future = formatdate(time.time() + 30, usegmt=True)
     assert 25 < _retry_after_seconds(future, 2.0) <= 30
     assert _retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 2.0) == 0
+
+
+@responses.activate
+@pytest.mark.parametrize("error", [requests.ConnectionError, requests.Timeout])
+def test_get_retried_after_network_error(conf, error):
+    responses.get(f"{API}/spaces", body=error("dropped"))
+    responses.get(f"{API}/spaces", json={"results": [{"id": 1}]})
+    assert conf.space("ENG")[0] == "1"
+
+
+@responses.activate
+def test_network_error_reported_after_retries_run_out(conf):
+    responses.get(f"{API}/spaces", body=requests.ConnectionError("dropped"))
+    with pytest.raises(ConfluenceError, match="could not reach Confluence"):
+        conf.space("ENG")
+    assert len(responses.calls) == conf.max_retries + 1
+
+
+@responses.activate
+def test_post_not_retried_after_network_error(conf):
+    responses.post(f"{API}/pages", body=requests.ConnectionError("dropped"))
+    with pytest.raises(ConfluenceError, match="could not reach Confluence"):
+        conf.create_page("1", "", "T", "b")
+    assert len(responses.calls) == 1
 
 
 @responses.activate

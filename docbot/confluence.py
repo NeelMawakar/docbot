@@ -59,7 +59,14 @@ class Confluence:
     def _request(self, method: str, path: str, **kwargs) -> dict:
         url = self.api + path
         for attempt in range(self.max_retries + 1):
-            r = self.s.request(method, url, timeout=60, **kwargs)
+            try:
+                r = self.s.request(method, url, timeout=60, **kwargs)
+            except (requests.ConnectionError, requests.Timeout) as e:
+                # A dropped POST might have gone through, so it isn't safe to send again.
+                if method in _IDEMPOTENT and attempt < self.max_retries:
+                    time.sleep(min(self.backoff * 2**attempt, 60))
+                    continue
+                raise ConfluenceError(f"{method} {path} could not reach Confluence: {e}") from e
             # A 429 was never processed, so it is safe to retry any method. A 5xx on a
             # POST might have created the page, so only idempotent calls retry on 5xx.
             retryable = r.status_code == 429 or (r.status_code >= 500 and method in _IDEMPOTENT)
