@@ -45,6 +45,15 @@ def _split_patterns(raw: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def _parse_int(name: str, raw: str, default: int) -> int:
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, got '{raw}'") from None
+
+
 def _truthy(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
@@ -95,8 +104,8 @@ class Config:
             confluence_api_token=get("confluence-api-token"),
             confluence_space_key=get("confluence-space-key"),
             parent_page_id=get("parent-page-id"),
-            module_depth=int(get("module-depth", "1") or 1),
-            max_file_kb=int(get("max-file-kb", "200") or 200),
+            module_depth=_parse_int("module-depth", get("module-depth"), cls.module_depth),
+            max_file_kb=_parse_int("max-file-kb", get("max-file-kb"), cls.max_file_kb),
             dry_run=_truthy(get("dry-run", "false")),
             force=_truthy(get("force", "false")),
         )
@@ -127,5 +136,7 @@ class Config:
             raise ConfigError(f"effort must be one of {', '.join(EFFORT_LEVELS)}")
         if self.module_depth < 1:
             raise ConfigError("module-depth must be 1 or more")
+        if self.max_file_kb < 1:
+            raise ConfigError("max-file-kb must be 1 or more")
         if self.confluence_base_url and not self.confluence_base_url.startswith("https://"):
             raise ConfigError("confluence-base-url must start with https://")
