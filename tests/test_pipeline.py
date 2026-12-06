@@ -1,7 +1,10 @@
+import pytest
+
+from docbot import __main__ as cli
 from docbot.config import Config
 from docbot.confluence import Page
-from docbot.pipeline import module_title, run
-from docbot.writer import Writer
+from docbot.pipeline import NO_SUMMARY, Result, module_title, run
+from docbot.writer import ContentError, Writer, WriterError
 from tests.conftest import FakeAnthropic
 
 
@@ -82,6 +85,71 @@ def test_first_run_creates_everything_then_skips_unchanged(sample_repo):
     result = run(_cfg(sample_repo), writer=writer, confluence=conf)
     assert result.written == ["lib"]
     assert conf.updates == [module_title("sample", "lib"), "sample"]
+
+
+class FlakyWriter(Writer):
+    """Raises `error` for the modules in `failing` and documents the rest normally."""
+
+    def __init__(self, failing, error):
+        super().__init__("k", "claude-opus-5-5", "medium", client=FakeAnthropic())
+        self.failing = set(failing)
+        self.error = error
+        self.overview_summaries = {}
+
+    def document_module(self, module, repo):
+        if module.name in self.failing:
+            raise self.error
+        return super().document_module(module, repo)
+
+    def document_overview(self, repo, summaries, top_level):
+        self.overview_summaries = dict(summaries)
+        return super().document_overview(repo, summaries, top_level)
+
+
+def test_one_declined_module_does_not_stop_the_rest(sample_repo):
+    conf = FakeConfluence()
+    writer = FlakyWriter(["lib"], ContentError("declined"))
+
+    result = run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert result.failed == {"lib": "declined"}
+    assert result.written == ["(root)", "src"]
+    assert module_title("sample", "lib") not in conf.pages
+    assert writer.overview_summaries["lib"] == NO_SUMMARY
+
+    # The next run retries only the module that failed.
+    writer.failing.clear()
+    result = run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert result.written == ["lib"] and result.failed == {}
+
+
+def test_failed_update_keeps_the_old_page_and_summary(sample_repo):
+    conf = FakeConfluence()
+    writer = FlakyWriter([], ContentError("declined"))
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    page = conf.pages[module_title("sample", "lib")]
+    state = dict(conf.state[page.id])
+
+    (sample_repo / "lib" / "math.py").write_text("def add(a, b):\n    return b + a\n")
+    writer.failing.add("lib")
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert conf.pages[page.title] == page
+    assert conf.state[page.id] == state
+    assert writer.overview_summaries["lib"] == "Does things."
+
+
+def test_account_level_errors_still_stop_the_run(sample_repo):
+    writer = FlakyWriter(["lib"], WriterError("bad key"))
+    with pytest.raises(WriterError, match="bad key"):
+        run(_cfg(sample_repo), writer=writer, confluence=FakeConfluence())
+
+
+def test_cli_exits_nonzero_and_reports_failed_modules(monkeypatch, tmp_path, capsys):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(cli, "run", lambda cfg: Result(failed={"lib": "declined"}))
+    assert cli.main([]) == 1
+    assert "::error::Could not document lib: declined" in capsys.readouterr().err
+    assert "- `lib`: declined" in summary.read_text(encoding="utf-8")
 
 
 def test_dry_run_writes_files(sample_repo, tmp_path):

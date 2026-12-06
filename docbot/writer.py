@@ -90,6 +90,10 @@ class WriterError(RuntimeError):
     pass
 
 
+class ContentError(WriterError):
+    """Claude gave no usable answer for this content. Other modules may still succeed."""
+
+
 @dataclass
 class ModuleDoc:
     module: str
@@ -155,13 +159,13 @@ class Writer:
             raise WriterError("Could not reach the Claude API.") from e
 
         if response.stop_reason == "refusal":
-            raise WriterError("Claude declined to document this content.")
+            raise ContentError("Claude declined to document this content.")
         text = "".join(b.text for b in response.content if b.type == "text").strip()
         if response.stop_reason == "max_tokens":
             log.warning("Response hit max_tokens; the page may be cut short.")
             text += "\n\n> Note: this page was cut short because it reached the length limit."
         if not text:
-            raise WriterError("Claude returned an empty response.")
+            raise ContentError("Claude returned an empty response.")
         return text
 
     def document_module(self, module: Module, repo: str) -> ModuleDoc:

@@ -50,6 +50,10 @@ def write_step_summary(result) -> None:
     lines = ["## Doc-Bot", ""]
     lines.append(f"Updated {len(result.written)} module page(s), skipped {len(result.skipped)}.")
     lines.append("")
+    if result.failed:
+        lines.append(f"Could not document {len(result.failed)} module(s):")
+        lines.extend(f"- `{name}`: {reason}" for name, reason in result.failed.items())
+        lines.append("")
     for title, url in result.urls.items():
         lines.append(f"- [{title}]({url})" if url.startswith("http") else f"- {title}: `{url}`")
     with open(path, "a", encoding="utf-8") as f:
@@ -71,7 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Done. Updated: {len(result.written)}, unchanged: {len(result.skipped)}")
     for title, url in result.urls.items():
         print(f"  {title}: {url}")
-    return 0
+    for name, reason in result.failed.items():
+        print(f"::error::Could not document {name}: {reason}", file=sys.stderr)
+    return 1 if result.failed else 0
 
 
 if __name__ == "__main__":

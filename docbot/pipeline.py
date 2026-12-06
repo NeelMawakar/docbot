@@ -12,15 +12,18 @@ from .config import Config
 from .confluence import Confluence
 from .render import build_page, info_panel
 from .scanner import ROOT_MODULE, Module, scan
-from .writer import PROMPT_VERSION, Writer
+from .writer import PROMPT_VERSION, ContentError, Writer
 
 log = logging.getLogger(__name__)
+
+NO_SUMMARY = "No documentation is available for this module yet."
 
 
 @dataclass
 class Result:
     written: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    failed: dict[str, str] = field(default_factory=dict)  # module name -> reason
     urls: dict[str, str] = field(default_factory=dict)
 
 
@@ -78,7 +81,13 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         summaries = {}
         for m in modules:
             log.info("Writing %s (%d files)", m.name, len(m.files))
-            doc = writer.document_module(m, repo)
+            try:
+                doc = writer.document_module(m, repo)
+            except ContentError as e:
+                log.error("Could not document %s: %s", m.name, e)
+                result.failed[m.name] = str(e)
+                summaries[m.name] = NO_SUMMARY
+                continue
             title = module_title(repo, m.name)
             storage = build_page(doc.markdown, repo, cfg.commit_sha)
             result.urls[title] = dry.save(title, doc.markdown, storage)
@@ -115,17 +124,23 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         title = module_title(repo, m.name)
         digest = m.content_hash(salt)
         existing = conf.find_page(space_id, title)
-        if existing and not cfg.force:
-            state = conf.get_state(existing.id)
-            if state.get("hash") == digest:
-                log.info("Unchanged: %s", m.name)
-                summaries[m.name] = state.get("summary", "")
-                result.skipped.append(m.name)
-                result.urls[title] = existing.url
-                continue
+        state = conf.get_state(existing.id) if existing else {}
+        if existing and not cfg.force and state.get("hash") == digest:
+            log.info("Unchanged: %s", m.name)
+            summaries[m.name] = state.get("summary", "")
+            result.skipped.append(m.name)
+            result.urls[title] = existing.url
+            continue
 
         log.info("Writing %s (%d files)", m.name, len(m.files))
-        doc = writer.document_module(m, repo)
+        try:
+            doc = writer.document_module(m, repo)
+        except ContentError as e:
+            # Leave the old page and its hash alone, so the next run tries this module again.
+            log.error("Could not document %s: %s", m.name, e)
+            result.failed[m.name] = str(e)
+            summaries[m.name] = state.get("summary") or NO_SUMMARY
+            continue
         body = build_page(doc.markdown, repo, cfg.commit_sha)
         if existing:
             page = conf.update_page(existing, body, message)

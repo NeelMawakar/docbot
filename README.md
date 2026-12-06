@@ -90,6 +90,12 @@ Each module page stores a hash of its files in a Confluence page property named 
 
 Doc-Bot overwrites its pages on every update, and each page says so at the top. Put hand-written notes on separate pages.
 
+## When something fails
+
+- If Claude declines a module or returns nothing, Doc-Bot keeps that module's existing page, carries on with the others, and tries it again on the next run. The run is marked as failed, and its summary lists the modules that were missed.
+- Confluence rate limits are always retried. Server errors and dropped connections are retried too, except when creating a page, because a repeat could create it twice.
+- A rejected API key, an unknown model or any other API error stops the run.
+
 ## Cost
 
 Each changed module is one Claude request, and the overview is one more. A module with more than about 300,000 characters of source is summarized in parts first, which takes one extra request per part. To keep costs down:
