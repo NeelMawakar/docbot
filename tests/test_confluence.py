@@ -1,9 +1,16 @@
 import json
+import time
+from email.utils import formatdate
 
 import pytest
 import responses
 
-from docbot.confluence import STATE_PROPERTY, Confluence, ConfluenceError
+from docbot.confluence import (
+    STATE_PROPERTY,
+    Confluence,
+    ConfluenceError,
+    _retry_after_seconds,
+)
 
 BASE = "https://example.atlassian.net"
 API = BASE + "/wiki/api/v2"
@@ -78,6 +85,15 @@ def test_retries_429_then_succeeds(conf):
     responses.get(f"{API}/spaces", status=429)
     responses.get(f"{API}/spaces", json={"results": [{"id": 1}]})
     assert conf.space("ENG")[0] == "1"
+
+
+def test_retry_after_accepts_seconds_and_dates():
+    assert _retry_after_seconds("7", 2.0) == 7
+    assert _retry_after_seconds(None, 2.0) == 2
+    assert _retry_after_seconds("soon", 2.0) == 2
+    future = formatdate(time.time() + 30, usegmt=True)
+    assert 25 < _retry_after_seconds(future, 2.0) <= 30
+    assert _retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 2.0) == 0
 
 
 @responses.activate

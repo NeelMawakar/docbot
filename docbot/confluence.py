@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 
 import requests
 
@@ -13,6 +14,18 @@ _IDEMPOTENT = {"GET", "PUT", "DELETE"}
 
 class ConfluenceError(RuntimeError):
     pass
+
+
+def _retry_after_seconds(value: str | None, default: float) -> float:
+    """Parse a Retry-After header, which is either a number of seconds or an HTTP date."""
+    if not value:
+        return default
+    if value.strip().isdecimal():
+        return float(value)
+    try:
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except ValueError:
+        return default
 
 
 @dataclass
@@ -51,7 +64,7 @@ class Confluence:
             # POST might have created the page, so only idempotent calls retry on 5xx.
             retryable = r.status_code == 429 or (r.status_code >= 500 and method in _IDEMPOTENT)
             if retryable and attempt < self.max_retries:
-                wait = float(r.headers.get("Retry-After") or self.backoff * 2**attempt)
+                wait = _retry_after_seconds(r.headers.get("Retry-After"), self.backoff * 2**attempt)
                 time.sleep(min(wait, 60))
                 continue
             if r.status_code >= 400:
