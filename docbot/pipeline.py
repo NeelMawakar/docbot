@@ -76,9 +76,27 @@ class _DryRunPublisher:
     def __init__(self, out_dir: str):
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
+        self._claimed: dict[str, str] = {}  # file stem -> title that owns it
+
+    def _stem(self, title: str) -> str:
+        """A file stem unique to this title, so `a-b` and `a/b` never share a file.
+
+        The first title keeps the plain slug; a later one that collides gets a short hash
+        of its own title appended, so the name does not depend on how many clashes came
+        before it.
+        """
+        stem = _slug(title)
+        if self._claimed.get(stem, title) != title:
+            digest = hashlib.sha256(title.encode()).hexdigest()
+            for n in range(6, len(digest) + 1):
+                stem = f"{_slug(title)}-{digest[:n]}"
+                if self._claimed.get(stem, title) == title:
+                    break
+        self._claimed[stem] = title
+        return stem
 
     def save(self, title: str, markdown: str, storage: str) -> str:
-        base = self.out / _slug(title)
+        base = self.out / self._stem(title)
         base.with_suffix(".md").write_text(f"# {title}\n\n{markdown}\n", encoding="utf-8")
         base.with_suffix(".html").write_text(storage, encoding="utf-8")
         return str(base.with_suffix(".html"))

@@ -4,7 +4,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Next
 
-- [ ] **Dry-run name clashes.** Modules such as `a-b` and `a/b` produce the same dry-run filename, so one overwrites the other.
 - [ ] **Token usage.** Add up the tokens used per run and show them in the run summary.
 
 ## Later
@@ -16,6 +15,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Dry-run name clashes: pages whose titles slug to the same filename get a short title hash suffix instead of overwriting each other
 - [x] Oversized files: a file larger than the request budget is split at line breaks and summarized in parts
 - [x] Stale pages: pages for deleted or renamed modules get a `docbot-outdated` label
 - [x] Plan mode: `--plan` lists modules and estimated requests without credentials

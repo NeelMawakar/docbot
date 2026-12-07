@@ -1,9 +1,11 @@
+from pathlib import Path
+
 import pytest
 
 from docbot import __main__ as cli
 from docbot.config import Config
 from docbot.confluence import Page
-from docbot.pipeline import NO_SUMMARY, Result, module_title, plan, run
+from docbot.pipeline import NO_SUMMARY, Result, _DryRunPublisher, module_title, plan, run
 from docbot.writer import ContentError, Writer, WriterError
 from tests.conftest import FakeAnthropic
 
@@ -231,6 +233,52 @@ def test_dry_run_writes_files(sample_repo, tmp_path):
     run(cfg, writer=Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic()))
     names = sorted(p.name for p in out.iterdir())
     assert "sample.html" in names and "sample-lib.md" in names
+
+
+def test_dry_run_names_do_not_clash(tmp_path):
+    dry = _DryRunPublisher(str(tmp_path))
+    a = dry.save("r / a-b", "first", "<p>first</p>")
+    b = dry.save("r / a/b", "second", "<p>second</p>")
+    c = dry.save("r / A_B", "third", "<p>third</p>")
+    assert len({a, b, c}) == 3
+    assert a.endswith("r-a-b.html")
+    assert "first" in (tmp_path / "r-a-b.md").read_text(encoding="utf-8")
+    assert "second" in Path(b).with_suffix(".md").read_text(encoding="utf-8")
+    assert "third" in Path(c).with_suffix(".md").read_text(encoding="utf-8")
+    assert len(list(tmp_path.glob("*.html"))) == 3
+    # Saving the same title again overwrites its own file rather than making a new one.
+    assert dry.save("r / a-b", "again", "<p>again</p>") == a
+    assert len(list(tmp_path.glob("*.html"))) == 3
+
+
+def test_dry_run_clash_names_are_stable(tmp_path):
+    def names(order):
+        dry = _DryRunPublisher(str(tmp_path / str(len(order)) / order[0]))
+        return {t: dry.save(t, "m", "s") for t in order}
+
+    one = names(["r / a-b", "r / a/b"])
+    assert one["r / a-b"].endswith("r-a-b.html")
+    assert one["r / a/b"] != one["r / a-b"]
+    assert one["r / a/b"].rsplit("/", 1)[1].startswith("r-a-b-")
+
+
+def test_dry_run_clashing_modules_end_to_end(tmp_path):
+    repo = tmp_path / "repo"
+    for d in ("a-b", "a/b"):
+        (repo / d).mkdir(parents=True)
+        (repo / d / "m.py").write_text("x = 1\n", encoding="utf-8")
+    out = tmp_path / "out"
+    cfg = Config(
+        repo_root=str(repo),
+        repo_name="r",
+        anthropic_api_key="k",
+        dry_run=True,
+        out_dir=str(out),
+        module_depth=2,
+    )
+    result = run(cfg, writer=Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic()))
+    assert len(set(result.urls.values())) == len(result.urls)
+    assert len(list(out.glob("*.html"))) == len(result.urls)
 
 
 def test_plan_counts_requests_without_credentials(sample_repo):

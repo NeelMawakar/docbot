@@ -122,6 +122,8 @@ python -m docbot --repo-root . --dry-run   # writes pages to ./docbot-out instea
 
 To publish from your machine, set the `INPUT_CONFLUENCE_*` environment variables that [`action.yml`](action.yml) uses and drop `--dry-run`.
 
+In a dry run, two modules whose names turn into the same filename (such as `a-b` and `a/b`) are kept apart: the second one gets a short hash of its title added to the filename, for example `repo-a-b-3f9c1a.md`.
+
 ## Development
 
 ```bash
