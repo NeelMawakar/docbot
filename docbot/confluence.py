@@ -5,10 +5,12 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from urllib.parse import parse_qs, urlparse
 
 import requests
 
 STATE_PROPERTY = "docbot-state"
+OUTDATED_LABEL = "docbot-outdated"
 _IDEMPOTENT = {"GET", "PUT", "DELETE"}
 
 
@@ -47,6 +49,7 @@ class Confluence:
         backoff: float = 2.0,
     ):
         self.api = base_url.rstrip("/") + "/wiki/api/v2"
+        self.api_v1 = base_url.rstrip("/") + "/wiki/rest/api"
         self.site = base_url.rstrip("/") + "/wiki"
         self.s = session or requests.Session()
         self.s.auth = (email, api_token)
@@ -56,8 +59,8 @@ class Confluence:
 
     # -- HTTP ---------------------------------------------------------------
 
-    def _request(self, method: str, path: str, **kwargs) -> dict:
-        url = self.api + path
+    def _request(self, method: str, path: str, v1: bool = False, **kwargs) -> dict:
+        url = (self.api_v1 if v1 else self.api) + path
         for attempt in range(self.max_retries + 1):
             try:
                 r = self.s.request(method, url, timeout=60, **kwargs)
@@ -133,6 +136,35 @@ class Confluence:
             "version": {"number": page.version + 1, "message": message},
         }
         return self._page(self._request("PUT", f"/pages/{page.id}", json=payload))
+
+    def child_pages(self, page_id: str) -> list[Page]:
+        """Every current page directly under `page_id`, following pagination."""
+        pages: list[Page] = []
+        params: dict = {"limit": 250}
+        while True:
+            data = self._request("GET", f"/pages/{page_id}/children", params=params)
+            pages.extend(self._page(p) for p in data.get("results") or [])
+            nxt = (data.get("_links") or {}).get("next") or ""
+            cursor = parse_qs(urlparse(nxt).query).get("cursor", [""])[0]
+            if not cursor:
+                return pages
+            params = {"limit": 250, "cursor": cursor}
+
+    def add_label(self, page_id: str, name: str) -> None:
+        """Label a page. Adding a label that is already there is harmless."""
+        self._request(
+            "POST",
+            f"/content/{page_id}/label",
+            v1=True,
+            json=[{"prefix": "global", "name": name}],
+        )
+
+    def remove_label(self, page_id: str, name: str) -> None:
+        try:
+            self._request("DELETE", f"/content/{page_id}/label", v1=True, params={"name": name})
+        except ConfluenceError as e:
+            if " 404:" not in str(e):  # already gone is fine
+                raise
 
     def upsert_page(
         self, space_id: str, parent_id: str, title: str, body: str, message: str

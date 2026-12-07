@@ -14,6 +14,7 @@ class FakeConfluence:
         self.parents: dict[str, str] = {}
         self.state: dict[str, dict] = {}
         self.updates: list[str] = []
+        self.labels: dict[str, set[str]] = {}
         self._next = 1
 
     def space(self, key):
@@ -39,6 +40,15 @@ class FakeConfluence:
         if title in self.pages:
             return self.update_page(self.pages[title], body, message), False
         return self.create_page(space_id, parent_id, title, body), True
+
+    def child_pages(self, page_id):
+        return [p for t, p in self.pages.items() if self.parents.get(t) == page_id]
+
+    def add_label(self, page_id, name):
+        self.labels.setdefault(page_id, set()).add(name)
+
+    def remove_label(self, page_id, name):
+        self.labels.get(page_id, set()).discard(name)
 
     def get_state(self, page_id):
         return self.state.get(page_id, {})
@@ -85,6 +95,63 @@ def test_first_run_creates_everything_then_skips_unchanged(sample_repo):
     result = run(_cfg(sample_repo), writer=writer, confluence=conf)
     assert result.written == ["lib"]
     assert conf.updates == [module_title("sample", "lib"), "sample"]
+
+
+def _delete_module(root, name):
+    for p in sorted((root / name).rglob("*"), reverse=True):
+        p.unlink() if p.is_file() else p.rmdir()
+    (root / name).rmdir()
+
+
+def test_deleted_module_page_is_labelled_outdated_once(sample_repo):
+    conf = FakeConfluence()
+    writer = Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic())
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    lib = conf.pages[module_title("sample", "lib")]
+
+    _delete_module(sample_repo, "lib")
+    result = run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert result.stale == [lib.title]
+    assert conf.labels[lib.id] == {"docbot-outdated"}
+    assert conf.state[lib.id]["stale"] is True
+    assert lib.title in conf.pages  # never deleted
+
+    # A later run does not label it again.
+    assert run(_cfg(sample_repo), writer=writer, confluence=conf).stale == []
+
+
+def test_restored_module_loses_its_outdated_label(sample_repo):
+    conf = FakeConfluence()
+    writer = Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic())
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    lib = conf.pages[module_title("sample", "lib")]
+    conf.add_label(lib.id, "docbot-outdated")
+    conf.state[lib.id]["stale"] = True
+
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert conf.labels[lib.id] == set()
+    assert "stale" not in conf.state[lib.id]
+
+
+def test_pages_without_docbot_state_or_prefix_are_never_touched(sample_repo):
+    conf = FakeConfluence()
+    writer = Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic())
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    overview = conf.pages["sample"]
+    handwritten = conf.create_page("S", overview.id, "sample / Notes", "x")
+    other = conf.create_page("S", overview.id, "Meeting notes", "x")
+    conf.set_state(other.id, {"hash": "h"})
+
+    result = run(_cfg(sample_repo), writer=writer, confluence=conf)
+    assert result.stale == []
+    assert conf.labels == {} and handwritten.id not in conf.state
+
+
+def test_no_modules_means_no_stale_marking(tmp_path):
+    conf = FakeConfluence()
+    writer = Writer("k", "m", "medium", client=FakeAnthropic())
+    result = run(_cfg(tmp_path), writer=writer, confluence=conf)
+    assert result.stale == [] and conf.pages == {}
 
 
 class FlakyWriter(Writer):

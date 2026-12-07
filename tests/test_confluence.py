@@ -127,3 +127,40 @@ def test_post_not_retried_on_500(conf):
     with pytest.raises(ConfluenceError):
         conf.create_page("1", "", "T", "b")
     assert len(responses.calls) == 1
+
+
+@responses.activate
+def test_child_pages_follows_cursor(conf):
+    responses.get(
+        f"{API}/pages/9/children",
+        json={
+            "results": [{"id": "1", "title": "A"}],
+            "_links": {"next": "/wiki/api/v2/pages/9/children?cursor=abc&limit=250"},
+        },
+        match=[responses.matchers.query_param_matcher({"limit": "250"})],
+    )
+    responses.get(
+        f"{API}/pages/9/children",
+        json={"results": [{"id": "2", "title": "B"}]},
+        match=[responses.matchers.query_param_matcher({"limit": "250", "cursor": "abc"})],
+    )
+    assert [p.title for p in conf.child_pages("9")] == ["A", "B"]
+
+
+@responses.activate
+def test_add_label_uses_v1_api(conf):
+    responses.post(f"{BASE}/wiki/rest/api/content/5/label", json={})
+    conf.add_label("5", "docbot-outdated")
+    assert json.loads(responses.calls[0].request.body) == [
+        {"prefix": "global", "name": "docbot-outdated"}
+    ]
+
+
+@responses.activate
+def test_remove_label_ignores_missing_label_but_not_other_errors(conf):
+    url = f"{BASE}/wiki/rest/api/content/5/label"
+    responses.delete(url, status=404, body="nope")
+    conf.remove_label("5", "docbot-outdated")
+    responses.replace(responses.DELETE, url, status=403, body="no")
+    with pytest.raises(ConfluenceError):
+        conf.remove_label("5", "docbot-outdated")

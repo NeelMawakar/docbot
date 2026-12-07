@@ -60,6 +60,10 @@ def write_step_summary(result) -> None:
         lines.append(f"Could not document {len(result.failed)} module(s):")
         lines.extend(f"- `{name}`: {reason}" for name, reason in result.failed.items())
         lines.append("")
+    if result.stale:
+        lines.append(f"Labelled {len(result.stale)} page(s) outdated (their code is gone):")
+        lines.extend(f"- {title}" for title in result.stale)
+        lines.append("")
     for title, url in result.urls.items():
         lines.append(f"- [{title}]({url})" if url.startswith("http") else f"- {title}: `{url}`")
     with open(path, "a", encoding="utf-8") as f:

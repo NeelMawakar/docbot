@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config
-from .confluence import Confluence
+from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .render import build_page, info_panel
 from .scanner import ROOT_MODULE, Module, scan
 from .writer import PROMPT_VERSION, ContentError, Writer, estimate_requests
@@ -25,6 +25,7 @@ class Result:
     skipped: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)  # module name -> reason
     urls: dict[str, str] = field(default_factory=dict)
+    stale: list[str] = field(default_factory=list)  # titles newly labelled outdated
 
 
 @dataclass
@@ -81,6 +82,31 @@ class _DryRunPublisher:
         base.with_suffix(".md").write_text(f"# {title}\n\n{markdown}\n", encoding="utf-8")
         base.with_suffix(".html").write_text(storage, encoding="utf-8")
         return str(base.with_suffix(".html"))
+
+
+def _mark_stale(
+    conf: Confluence, overview_id: str, repo: str, current: set[str], result: Result
+) -> None:
+    """Label pages of modules that no longer exist. Never deletes or edits a page.
+
+    Only direct children of the overview with this repo's title prefix and a
+    `docbot-state` property are touched, so hand-written pages are left alone. A failure
+    here is logged rather than raised: the docs themselves have already been published.
+    """
+    prefix = f"{repo} / "
+    try:
+        for page in conf.child_pages(overview_id):
+            if not page.title.startswith(prefix) or page.title in current:
+                continue
+            state = conf.get_state(page.id)
+            if not state or state.get("stale"):
+                continue
+            log.warning("Module for %r no longer exists; labelling it outdated", page.title)
+            conf.add_label(page.id, OUTDATED_LABEL)
+            conf.set_state(page.id, {**state, "stale": True})
+            result.stale.append(page.title)
+    except ConfluenceError as e:
+        log.warning("Could not check for outdated pages: %s", e)
 
 
 def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None = None) -> Result:
@@ -147,6 +173,11 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         digest = m.content_hash(salt)
         existing = conf.find_page(space_id, title)
         state = conf.get_state(existing.id) if existing else {}
+        if state.get("stale"):
+            # The module is back, so the page is current again.
+            conf.remove_label(existing.id, OUTDATED_LABEL)
+            state = {k: v for k, v in state.items() if k != "stale"}
+            conf.set_state(existing.id, state)
         if existing and not cfg.force and state.get("hash") == digest:
             log.info("Unchanged: %s", m.name)
             summaries[m.name] = state.get("summary", "")
@@ -173,6 +204,8 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         result.written.append(m.name)
         result.urls[title] = page.url
         changed = True
+
+    _mark_stale(conf, overview.id, repo, {module_title(repo, m.name) for m in modules}, result)
 
     ov_digest = overview_hash(modules, salt)
     if changed or cfg.force or conf.get_state(overview.id).get("hash") != ov_digest:
