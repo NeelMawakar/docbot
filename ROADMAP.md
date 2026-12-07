@@ -13,6 +13,16 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 - [ ] **Real data in the dashboard.** Save a JSON report for each run and have `frontend/` read it instead of `mock-data.js`.
 - [ ] **Markdown output.** Publish to a `docs/` folder for teams that don't use Confluence.
 
+## Deeper work
+
+- [ ] **Code graph.** Parse Python with `ast` into a graph of modules, symbols, imports and calls. Design it so other languages can be added.
+- [ ] **Fact checking.** Check every symbol, file and signature a generated page mentions against the code graph. Send mistakes back for one correction, then flag whatever is still wrong on the page.
+- [ ] **Impact-aware updates.** Use the graph to regenerate pages whose dependencies changed their public interface, not only pages whose own files changed.
+- [ ] **Architecture diagrams.** Draw module dependencies from the graph, never from the model's guess, including import cycles.
+- [ ] **Pull request previews.** Show which pages a pull request would change, and how, without publishing.
+- [ ] **Documentation evaluation.** Score pages for coverage of public symbols and factual accuracy on a fixed sample repository, so prompt changes can be compared.
+- [ ] **TypeScript support.** Add TypeScript and JavaScript to the code graph.
+
 ## Done
 
 - [x] Dry-run name clashes: pages whose titles slug to the same filename get a short title hash suffix instead of overwriting each other
