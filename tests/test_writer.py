@@ -2,7 +2,7 @@ import pytest
 
 from docbot import writer as writer_mod
 from docbot.scanner import Module, SourceFile
-from docbot.writer import Writer, WriterError, extract_summary
+from docbot.writer import Writer, WriterError, _chunks, estimate_requests, extract_summary
 from tests.conftest import FakeAnthropic
 
 
@@ -31,6 +31,37 @@ def test_large_module_is_chunked(monkeypatch, fake_client):
     )
     # Three chunk notes, then one final page.
     assert len(fake_client.beta.messages.calls) == 4
+
+
+def test_oversized_file_is_split_at_line_ends():
+    text = "".join(f"line {i:02d}\n" for i in range(10))  # 8 chars per line
+    chunks = _chunks([SourceFile("big.py", text)], 30)
+    parts = [f for c in chunks for f in c]
+    assert [f.path for f in parts] == [f"big.py (part {i} of 4)" for i in (1, 2, 3, 4)]
+    assert all(len(f.text) <= 30 for f in parts)
+    assert all(f.text.endswith("\n") for f in parts)
+    assert "".join(f.text for f in parts) == text
+
+
+def test_single_long_line_is_cut_to_budget():
+    chunks = _chunks([SourceFile("min.js", "x" * 25)], 10)
+    parts = [f for c in chunks for f in c]
+    assert [len(f.text) for f in parts] == [10, 10, 5]
+
+
+def test_file_within_budget_keeps_its_path():
+    chunks = _chunks([SourceFile("a.py", "x" * 10)], 10)
+    assert [f.path for c in chunks for f in c] == ["a.py"]
+
+
+def test_oversized_file_is_documented_in_parts(monkeypatch, fake_client):
+    monkeypatch.setattr(writer_mod, "MODULE_CHAR_BUDGET", 20)
+    module = Module("m", [SourceFile("m/big.py", "abcdefghi\n" * 6)])
+    assert estimate_requests(module) == 4
+    Writer("key", "claude-opus-5-5", "medium", client=fake_client).document_module(module, "repo")
+    calls = fake_client.beta.messages.calls
+    assert len(calls) == 4
+    assert 'm/big.py (part 1 of 3)' in calls[0]["messages"][0]["content"]
 
 
 def test_refusal_raises():

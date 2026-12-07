@@ -77,7 +77,7 @@ This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows
 | `include` | everything | Only document files that match these gitignore-style patterns, for example `src/**, lib/**` |
 | `exclude` | built-in list | Extra patterns to skip, added to the built-in list of lock files, build output, images and `.env` files |
 | `module-depth` | `1` | `1` gives each top-level folder a page. `2` gives each second-level folder a page. |
-| `max-file-kb` | `200` | Skip files larger than this |
+| `max-file-kb` | `200` | Skip files larger than this. A kept file bigger than one request's budget (about 300,000 characters) is split into parts at line breaks and summarized part by part |
 | `repo-name` | GitHub repo name | Name used in page titles |
 | `dry-run` | `false` | Build the pages and upload them as a build artifact, without publishing |
 | `force` | `false` | Regenerate every page, even ones whose code hasn't changed |

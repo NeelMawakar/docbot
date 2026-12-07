@@ -105,10 +105,39 @@ def _format_files(files: list[SourceFile]) -> str:
     return "\n\n".join(f'<file path="{f.path}">\n{f.text}\n</file>' for f in files)
 
 
+def _split_file(f: SourceFile, budget: int) -> list[SourceFile]:
+    """Cut a file larger than the budget into parts, breaking at line ends where possible."""
+    if len(f.text) <= budget:
+        return [f]
+    pieces: list[str] = []
+    current: list[str] = []
+    size = 0
+    for line in f.text.splitlines(keepends=True):
+        # A single line longer than the budget is cut mid-line; there is no better place.
+        while len(line) > budget:
+            if current:
+                pieces.append("".join(current))
+                current, size = [], 0
+            pieces.append(line[:budget])
+            line = line[budget:]
+        if current and size + len(line) > budget:
+            pieces.append("".join(current))
+            current, size = [], 0
+        current.append(line)
+        size += len(line)
+    if current:
+        pieces.append("".join(current))
+    return [
+        SourceFile(f"{f.path} (part {i} of {len(pieces)})", text)
+        for i, text in enumerate(pieces, 1)
+    ]
+
+
 def _chunks(files: list[SourceFile], budget: int) -> list[list[SourceFile]]:
     chunks: list[list[SourceFile]] = [[]]
     size = 0
-    for f in files:
+    parts = [part for f in files for part in _split_file(f, budget)]
+    for f in parts:
         if chunks[-1] and size + len(f.text) > budget:
             chunks.append([])
             size = 0
