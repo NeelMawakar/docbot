@@ -133,6 +133,10 @@ The dashboard in `frontend/` reads these files. Serve the folder (`python -m htt
 
 `python -m docbot --plan` lists each module, its file count and how many Claude requests documenting it would take, plus one for the overview. It needs no API key or Confluence settings and makes no network calls. The numbers are a worst case: it can't see Confluence, so it counts modules that a real run would skip as unchanged.
 
+### Dependency diagram
+
+For Python code, the overview page ends with a **Module dependencies** section built from the code graph, not by the model: a table of which modules import from which, a list of import cycles (between modules, and between files, each shown as one concrete loop such as `a → b → a`), or "No import cycles found." With `output: markdown` it also has a Mermaid diagram, which GitHub renders; Confluence has no built-in Mermaid support, so Confluence pages and `--dry-run` output get the table and cycle list only. The diagram is left out above 60 dependencies, and cycle lists stop at 10 with a count of the rest. The section is left out when no module imports another and there are no file cycles (for example a repo with no Python). Only imports between scanned Python files count, so third-party and standard-library imports never appear.
+
 ### Code graph
 
 `python -m docbot --graph` prints a JSON graph of the Python files that would be documented (the same include and exclude rules apply). It lists each file's functions, classes and methods with their signatures and whether they are public (not underscore-prefixed, or named in `__all__`), each file's imports and which scanned file each one points to, and each call with the symbol it resolves to. It needs no API key and makes no network calls.
