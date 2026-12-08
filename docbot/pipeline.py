@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .config import Config
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
-from .render import build_page, info_panel
+from .render import build_page, info_panel, link_modules
 from .report import PageRecord
 from .scanner import ROOT_MODULE, Module, scan
 from .writer import PROMPT_VERSION, ContentError, ModuleDoc, Usage, Writer, estimate_requests
@@ -59,6 +59,20 @@ def plan(cfg: Config) -> list[PlanRow]:
 def module_title(repo: str, module: str) -> str:
     label = "Top-level files" if module == ROOT_MODULE else module
     return f"{repo} / {label}"
+
+
+def _module_urls(modules: list[Module], repo: str, urls: dict[str, str], dry: bool) -> dict:
+    """Module name -> where its page lives, for modules that have one. The root module is
+    skipped: its name is a placeholder that never appears in an overview.
+
+    Dry runs link to the sibling file by name, so the output folder works wherever it is put.
+    """
+    found = {}
+    for m in modules:
+        url = urls.get(module_title(repo, m.name))
+        if m.name != ROOT_MODULE and url:
+            found[m.name] = Path(url).name if dry else url
+    return found
 
 
 def _slug(text: str) -> str:
@@ -201,6 +215,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             )
         top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
         md = writer.document_overview(repo, summaries, top)
+        md = link_modules(md, _module_urls(modules, repo, result.urls, dry=True))
         result.urls[overview_title] = dry.save(
             overview_title, md, build_page(md, repo, cfg.commit_sha)
         )
@@ -291,6 +306,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         log.info("Writing overview")
         top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
         md = writer.document_overview(repo, summaries, top)
+        md = link_modules(md, _module_urls(modules, repo, result.urls, dry=False))
         overview = conf.update_page(overview, build_page(md, repo, cfg.commit_sha), message)
         conf.set_state(overview.id, {"hash": ov_digest})
     result.urls[overview_title] = overview.url

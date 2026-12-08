@@ -79,7 +79,8 @@ One short paragraph.
 How the modules fit together and how a request or run flows through them, as a short
 numbered list.
 ## Module map
-A table with columns Module | Purpose. Use the module names exactly as given.
+A table with columns Module | Purpose. Use the module names exactly as given, each in
+backticks (for example `lib`), so they can be linked to their pages.
 ## Getting started
 How to install, configure and run it, based only on what the files show.
 ## Where to look first

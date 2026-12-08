@@ -16,6 +16,7 @@ class FakeConfluence:
         self.parents: dict[str, str] = {}
         self.state: dict[str, dict] = {}
         self.updates: list[str] = []
+        self.bodies: dict[str, str] = {}
         self.labels: dict[str, set[str]] = {}
         self._next = 1
 
@@ -34,6 +35,7 @@ class FakeConfluence:
 
     def update_page(self, page, body, message):
         self.updates.append(page.title)
+        self.bodies[page.title] = body
         page = Page(page.id, page.title, page.version + 1, page.url)
         self.pages[page.title] = page
         return page
@@ -430,3 +432,36 @@ def test_parallel_dry_run(sample_repo, tmp_path):
     result = run(cfg, writer=Writer("k", "m", "medium", client=FakeAnthropic()))
     assert sorted(result.written) == ["(root)", "lib", "src"]
     assert len(list((tmp_path / "out").glob("*.md"))) == 4
+
+
+OVERVIEW_MD = "# Overview\n\n| Module | Purpose |\n|---|---|\n| `lib` | math |\n| `src` | app |\n"
+
+
+def test_overview_links_module_names_to_their_pages(sample_repo):
+    conf = FakeConfluence()
+    client = FakeAnthropic(replies=["## Purpose\nA"] * 3 + [OVERVIEW_MD])
+    run(_cfg(sample_repo), writer=Writer("k", "m", "low", client=client), confluence=conf)
+    body = conf.bodies["sample"]
+    assert f'<a href="{conf.pages["sample / lib"].url}"><code>lib</code></a>' in body
+    assert f'<a href="{conf.pages["sample / src"].url}"><code>src</code></a>' in body
+
+
+def test_overview_links_unchanged_modules_and_skips_failed_new_ones(sample_repo):
+    conf = FakeConfluence()
+    run(_cfg(sample_repo), writer=Writer("k", "m", "low", client=FakeAnthropic()), confluence=conf)
+    # Change only src; lib stays unchanged but must still be linked.
+    (sample_repo / "src" / "app.py").write_text("def main():\n    return 'bye'\n")
+    client = FakeAnthropic(replies=["## Purpose\nB", OVERVIEW_MD])
+    run(_cfg(sample_repo), writer=Writer("k", "m", "low", client=client), confluence=conf)
+    assert f'href="{conf.pages["sample / lib"].url}"' in conf.bodies["sample"]
+
+
+def test_failed_new_module_is_not_linked(sample_repo):
+    conf = FakeConfluence()
+    writer = FlakyWriter(["lib"], ContentError("declined"))
+    writer.client = FakeAnthropic(replies=["## Purpose\nA", "## Purpose\nB", OVERVIEW_MD])
+    run(_cfg(sample_repo), writer=writer, confluence=conf)
+    body = conf.bodies["sample"]
+    assert "<code>lib</code>" in body and "<code>src</code>" in body
+    assert f'href="{conf.pages["sample / src"].url}"><code>src</code>' in body
+    assert "><code>lib</code></a>" not in body
