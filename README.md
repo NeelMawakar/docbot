@@ -108,6 +108,16 @@ Each changed module is one Claude request, and the overview is one more. A modul
 
 If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
 
+## Markdown output
+
+Set `output: markdown` (or `--output markdown`) to write pages into a folder in the repository instead of Confluence. No Confluence settings are needed. The folder is `docs` unless `markdown-dir` says otherwise. It gets `index.md` (the overview) and one `<repo>-<module>.md` per module, and the overview links to the module files with relative links. A `.docbot-state.json` file in the folder keeps each module's hash and summary, so unchanged modules are skipped on the next run and cost nothing. Commit the folder, state file included, if you want that to work in CI.
+
+- The output folder is left out of scanning when it is inside the repository, so the docs are never documented as source.
+- Files for modules that no longer exist are not deleted. Remove them yourself.
+- If a module fails, its old file stays and it is retried on the next run.
+- The action only writes the files. Commit them with a step of your own.
+- `dry-run` still takes priority and writes to `docbot-out`.
+
 ## Links in the overview
 
 After Claude writes the overview, Doc-Bot turns every code span that is exactly a module name (such as `` `lib` `` or `` `src/util/` ``) into a link to that module's page. The links are added by code, not by Claude, so they always point at real pages. Spans like `` `lib.add()` ``, text inside code blocks, and the top-level files module are left alone, and so is a module whose page failed and does not exist yet. In a dry run the links point at the sibling `.html` file. The overview prompt now asks for module names in backticks; an overview already published is updated the next time any module changes (or with `force`).

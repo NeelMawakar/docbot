@@ -34,6 +34,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
+    p.add_argument("--output", help="confluence (default) or markdown")
+    p.add_argument("--markdown-dir", help="Folder for --output markdown (default: docs)")
     p.add_argument("--report", help="Where to write the JSON run report (empty to skip)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
@@ -41,7 +43,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def build_config(args: argparse.Namespace) -> Config:
     cfg = Config.from_env()
-    names = ("repo_root", "repo_name", "model", "effort", "module_depth", "concurrency", "out_dir")
+    names = (
+        "repo_root", "repo_name", "model", "effort", "module_depth", "concurrency",
+        "out_dir", "output", "markdown_dir",
+    )
     for name in names:
         value = getattr(args, name)
         if value is not None:

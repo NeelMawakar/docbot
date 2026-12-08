@@ -36,6 +36,7 @@ DEFAULT_EXCLUDE = [
 # Higher values mostly trigger rate limits; the API client already retries those.
 MAX_CONCURRENCY = 16
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+OUTPUTS = ("confluence", "markdown")
 
 
 class ConfigError(ValueError):
@@ -86,6 +87,8 @@ class Config:
     force: bool = False
     plan: bool = False
     out_dir: str = "docbot-out"
+    output: str = "confluence"  # where pages go: confluence or markdown
+    markdown_dir: str = "docs"
     report_path: str = "docbot-report.json"  # empty turns the report off
 
     @classmethod
@@ -114,6 +117,8 @@ class Config:
             concurrency=_parse_int("concurrency", get("concurrency"), cls.concurrency),
             dry_run=_truthy(get("dry-run", "false")),
             force=_truthy(get("force", "false")),
+            output=get("output", cls.output).lower() or cls.output,
+            markdown_dir=get("markdown-dir", cls.markdown_dir) or cls.markdown_dir,
             report_path=env.get("INPUT_REPORT_PATH", cls.report_path).strip(),
         )
         if inc := get("include"):
@@ -122,13 +127,19 @@ class Config:
             cfg.exclude = cfg.exclude + _split_patterns(exc)
         return cfg
 
+    @property
+    def publishes_to_confluence(self) -> bool:
+        return self.output == "confluence" and not self.dry_run and not self.plan
+
     def validate(self) -> None:
         missing = []
         if not self.repo_name:
             missing.append("repo-name")
         if not self.anthropic_api_key and not self.plan:
             missing.append("anthropic-api-key")
-        if not self.dry_run and not self.plan:
+        if self.output not in OUTPUTS:
+            raise ConfigError(f"output must be one of {', '.join(OUTPUTS)}")
+        if self.publishes_to_confluence:
             for name in (
                 "confluence_base_url",
                 "confluence_email",
