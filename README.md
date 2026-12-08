@@ -137,7 +137,7 @@ The dashboard in `frontend/` reads these files. Serve the folder (`python -m htt
 
 `python -m docbot --graph` prints a JSON graph of the Python files that would be documented (the same include and exclude rules apply). It lists each file's functions, classes and methods with their signatures and whether they are public (not underscore-prefixed, or named in `__all__`), each file's imports and which scanned file each one points to, and each call with the symbol it resolves to. It needs no API key and makes no network calls.
 
-Resolution is static and best effort. A call on a value of unknown type, an import of a package outside the scan, or a module name that matches two files is left unresolved rather than guessed. A file that does not parse is listed with an `error` and no symbols. Files in other languages are not in the graph yet; `docbot/graph.py` has a `LanguageParser` interface and `register_parser` for adding one.
+Resolution is static and best effort. A call on a value of unknown type, an import of a package outside the scan, or a module name that matches two files is left unresolved rather than guessed. A file inside the repo is never taken for a standard-library module unless it is imported by its full path from the repo root. A parameter that has the same name as a function is still read as that function, and names re-exported through `__init__.py` or `import *` are not followed. A file that does not parse is listed with an `error` and no symbols. Files in other languages are not in the graph yet; `docbot/graph.py` has a `LanguageParser` interface and `register_parser` for adding one.
 
 ## Running locally
 

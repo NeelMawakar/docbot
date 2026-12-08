@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import PurePosixPath
 from typing import Protocol
@@ -23,7 +24,7 @@ GRAPH_VERSION = 1
 
 @dataclass
 class Symbol:
-    id: str  # "path::qualname", unique in the graph
+    id: str  # "path::qualname"; redefinitions of one name (property setters) share an id
     kind: str  # function, async_function, class, method, async_method
     name: str
     qualname: str
@@ -69,7 +70,8 @@ class LanguageParser(Protocol):
     def parse(self, path: str, text: str) -> FileInfo: ...
 
     def module_names(self, path: str) -> list[str]:
-        """Dotted names other files may use to import this file, longest first."""
+        """Dotted names other files may use to import this file. The first is the full path
+        from the repo root; the rest drop leading folders one at a time."""
         ...
 
     def resolve_relative(self, path: str, target: str) -> str:
@@ -133,11 +135,16 @@ class _PythonVisitor(ast.NodeVisitor):
     def _is_public(self, name: str) -> bool:
         if any(k == "function" for k, _ in self.scope):
             return False  # nested in a function: not reachable from outside
-        if any(n.startswith("_") for _, n in self.scope) or name.startswith("_"):
-            return name.startswith("__") and name.endswith("__") and not self.scope
-        if self.exported is not None and not self.scope:
-            return name in self.exported
-        return True
+        names = [n for _, n in self.scope] + [name]
+        top = names[0]
+        if self.exported is not None:
+            if top not in self.exported:
+                return False  # `__all__` decides; members follow their class
+        elif top.startswith("_") and not (
+            len(names) == 1 and top.startswith("__") and top.endswith("__")
+        ):
+            return False
+        return not any(n.startswith("_") for n in names[1:])
 
     def _add(self, node, kind: str, signature: str) -> None:
         qual = self._qual(node.name)
@@ -163,6 +170,9 @@ class _PythonVisitor(ast.NodeVisitor):
         self._add(node, kind, _signature(node))
         for deco in node.decorator_list:
             self.visit(deco)
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.visit(default)
         self.scope.append(("function", node.name))
         for child in node.body:
             self.visit(child)
@@ -209,11 +219,17 @@ class PythonParser:
     def parse(self, path: str, text: str) -> FileInfo:
         try:
             tree = ast.parse(text, filename=path)
-        except (SyntaxError, ValueError) as e:  # ValueError: null bytes
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
             return FileInfo(path, self.language, error=f"{type(e).__name__}: {e}")
         visitor = _PythonVisitor(path, _all_names(tree))
-        visitor.visit(tree)
+        try:
+            visitor.visit(tree)
+        except RecursionError as e:  # an expression nested deeper than the interpreter allows
+            return FileInfo(path, self.language, error=f"RecursionError: {e}")
         return visitor.info
+
+    def is_external(self, name: str) -> bool:
+        return name.split(".")[0] in sys.stdlib_module_names
 
     def module_names(self, path: str) -> list[str]:
         parts = list(PurePosixPath(path).with_suffix("").parts)
@@ -270,9 +286,11 @@ class CodeGraph:
 
     # -- linking
 
-    def _index(self) -> dict[str, dict[str, str]]:
-        """Per language: dotted module name -> file, leaving out names that are ambiguous."""
+    def _index(self):
+        """Per language: dotted name -> file for every way a file can be imported (names that
+        match two files are dropped), and the same for the full path from the repo root."""
         index: dict[str, dict[str, str]] = {}
+        exact: dict[str, dict[str, str]] = {}
         ambiguous: dict[str, set[str]] = {}
         for path in sorted(self.files):
             parser = parser_for(path)
@@ -280,27 +298,42 @@ class CodeGraph:
                 continue
             names = index.setdefault(parser.language, {})
             bad = ambiguous.setdefault(parser.language, set())
-            for name in parser.module_names(path):
+            for i, name in enumerate(parser.module_names(path)):
                 if name in names and names[name] != path:
                     bad.add(name)
                 names.setdefault(name, path)
+                if i == 0:
+                    exact.setdefault(parser.language, {}).setdefault(name, path)
         for lang, bad in ambiguous.items():
             for name in bad:
                 del index[lang][name]
-        return index
+        return index, exact
+
+    def _lookup(self, path: str, parser, name: str) -> str:
+        """The scanned file `name` means. A full path from the repo root always wins. A
+        shorter name (`pkg.mod` for `src/pkg/mod.py`) is accepted only if it is not the name
+        of a standard-library module, so `pkg/logging.py` does not capture `import logging`."""
+        if not name:
+            return ""
+        lang = parser.language
+        if name in self._exact.get(lang, {}):
+            return self._exact[lang][name]
+        is_external = getattr(parser, "is_external", None)
+        if is_external and is_external(name):
+            return ""
+        return self._names.get(lang, {}).get(name, "")
 
     def _link(self) -> None:
-        index = self._index()
+        self._names, self._exact = self._index()
         for path, info in self.files.items():
             parser = parser_for(path)
-            by_name = index.get(info.language, {})
             # local name -> ("file", path) for `import x`, ("symbol", id) for `from x import f`
             local: dict[str, tuple[str, str]] = {}
             for imp in info.imports:
                 target = imp.target
                 if target.startswith("."):
                     target = parser.resolve_relative(path, target) if parser else ""
-                imp.resolved = by_name.get(target, "") if target else ""
+                imp.resolved = self._lookup(path, parser, target) if target else ""
                 if imp.names:
                     for item in imp.names:
                         name, _, alias = item.partition(" as ")
@@ -309,37 +342,42 @@ class CodeGraph:
                         if sym in self.symbols:
                             local[local_name] = ("symbol", sym)
                             continue
-                        sub = by_name.get(f"{target}.{name}" if target else name, "")
+                        sub = self._lookup(path, parser, f"{target}.{name}" if target else name)
                         if sub:  # `from pkg import module`
                             local[local_name] = ("file", sub)
                             imp.submodules.append(sub)
-                elif imp.resolved and (imp.alias or "." not in imp.target):
+                elif imp.resolved:
                     local[imp.alias or imp.target] = ("file", imp.resolved)
             own = {s.qualname: s.id for s in info.symbols}
             for call in info.calls:
                 call.resolved = self._resolve_call(call, path, own, local)
 
     def _resolve_call(self, call, path, own, local) -> str:
-        head, _, rest = call.callee.partition(".")
-        if not rest:
-            if head in own:
-                return own[head]
-            kind, value = local.get(head, ("", ""))
-            if kind == "symbol":
-                return value
+        parts = call.callee.split(".")
+        scope = call.caller.partition("::")[2].split(".") if "<module>" not in call.caller else []
+        if len(parts) == 1:
+            # a function defined inside the caller (or an enclosing function), then the file
+            for i in range(len(scope), -1, -1):
+                found = own.get(".".join([*scope[:i], parts[0]]))
+                if found:
+                    return found
+            kind, value = local.get(parts[0], ("", ""))
+            return value if kind == "symbol" else ""
+        if parts[0] in ("self", "cls"):
+            for i in range(len(scope) - 1, 0, -1):
+                owner = ".".join(scope[:i])
+                if any(s.qualname == owner and s.kind == "class" for s in self.files[path].symbols):
+                    return own.get(f"{owner}.{parts[1]}", "") if len(parts) == 2 else ""
             return ""
-        if head in ("self", "cls"):
-            caller = call.caller.partition("::")[2]
-            owner = caller.rpartition(".")[0]
-            return own.get(f"{owner}.{rest}", "") if owner and "." not in rest else ""
-        if head in own and f"{head}.{rest}" in own:
-            return own[f"{head}.{rest}"]  # Class.method
-        kind, value = local.get(head, ("", ""))
-        if kind == "file":
-            return f"{value}::{rest}" if f"{value}::{rest}" in self.symbols else ""
-        if kind == "symbol":
-            qual = f"{value}.{rest}"
-            return qual if qual in self.symbols else ""
+        if call.callee in own:
+            return own[call.callee]  # Class.method in this file
+        for i in range(len(parts) - 1, 0, -1):
+            kind, value = local.get(".".join(parts[:i]), ("", ""))
+            rest = ".".join(parts[i:])
+            if kind == "file":
+                return f"{value}::{rest}" if f"{value}::{rest}" in self.symbols else ""
+            if kind == "symbol":
+                return f"{value}.{rest}" if f"{value}.{rest}" in self.symbols else ""
         return ""
 
     # -- queries

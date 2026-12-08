@@ -210,3 +210,66 @@ def test_graph_respects_exclude_and_include(sample_repo):
 
     cfg = Config(repo_root=str(sample_repo), repo_name="s", include=["lib/"])
     assert list(build_graph(cfg).files) == ["lib/math.py"]
+
+
+def test_very_long_expression_is_recorded_as_an_error():
+    g = build({"a.py": "x = " + "+".join(["1"] * 5000) + "\n", "b.py": "def f(): ...\n"})
+    assert g.files["a.py"].error
+    assert len(g.files["b.py"].symbols) == 1
+
+
+def test_repo_file_does_not_capture_a_stdlib_import():
+    g = build(
+        {"pkg/logging.py": "def f(): ...\n", "a.py": "import logging\nlogging.f()\n"}
+    )
+    assert g.file_dependencies()["a.py"] == set()
+    assert g.files["a.py"].calls[0].resolved == ""
+
+
+def test_full_path_import_still_wins_for_a_stdlib_named_file():
+    g = build({"logging.py": "def f(): ...\n", "a.py": "import logging\nlogging.f()\n"})
+    assert g.file_dependencies()["a.py"] == {"logging.py"}
+    assert g.files["a.py"].calls[0].resolved == "logging.py::f"
+
+
+def test_dunder_all_applies_to_underscore_names_and_class_members():
+    g = build(
+        {
+            "m.py": (
+                "__all__ = ['A', '_h']\n"
+                "class A:\n    def m(self): ...\n    def _p(self): ...\n"
+                "class B:\n    def m(self): ...\n"
+                "def _h(): ...\n"
+            )
+        }
+    )
+    public = {s.qualname for s in g.public_symbols("m.py")}
+    assert public == {"A", "A.m", "_h"}
+
+
+def test_dotted_import_calls_resolve():
+    g = build({"a/b.py": "def f(): ...\n", "m.py": "import a.b\na.b.f()\n"})
+    assert g.files["m.py"].calls[0].resolved == "a/b.py::f"
+
+
+def test_self_and_local_calls_inside_nested_functions_resolve():
+    g = build(
+        {
+            "m.py": (
+                "class C:\n"
+                "    def h(self): ...\n"
+                "    def m(self):\n"
+                "        def inner():\n"
+                "            self.h()\n"
+                "        inner()\n"
+            )
+        }
+    )
+    calls = {c.callee: c.resolved for c in g.files["m.py"].calls}
+    assert calls["self.h"] == "m.py::C.h"
+    assert calls["inner"] == "m.py::C.m.inner"
+
+
+def test_calls_in_default_arguments_are_found():
+    g = build({"m.py": "def g(): ...\ndef f(x=g()): ...\n"})
+    assert [c.callee for c in g.files["m.py"].calls] == ["g"]
