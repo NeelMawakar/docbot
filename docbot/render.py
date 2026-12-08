@@ -61,3 +61,35 @@ def build_page(md: str, repo: str, commit_sha: str) -> str:
         "Edits made here are overwritten on the next run."
     )
     return info_panel(note) + markdown_to_storage(md)
+
+
+_FENCE = re.compile(r"^\s*(```|~~~)")
+# A code span that is not already the text of a Markdown link.
+_CODE_SPAN = re.compile(r"(?<!\[)`([^`\n]+)`(?!\]|\()")
+
+
+def link_modules(md: str, urls: dict[str, str]) -> str:
+    """Turn code spans that name a module into links to that module's page.
+
+    Only a span whose whole text is a module name is linked (a trailing `/` is allowed), so
+    `lib` becomes a link but `lib.add()` does not. Fenced code blocks and spans that are
+    already inside a link are left alone. Modules without a URL are left as plain code.
+    """
+    if not urls:
+        return md
+    in_fence = False
+    out = []
+
+    def replace(m: re.Match) -> str:
+        url = urls.get(m.group(1).strip().rstrip("/"))
+        if not url:
+            return m.group(0)
+        return f"[`{m.group(1)}`]({url.replace(')', '%29').replace(' ', '%20')})"
+
+    for line in md.split("\n"):
+        if _FENCE.match(line):
+            in_fence = not in_fence
+            out.append(line)
+        else:
+            out.append(line if in_fence else _CODE_SPAN.sub(replace, line))
+    return "\n".join(out)

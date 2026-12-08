@@ -108,6 +108,10 @@ Each changed module is one Claude request, and the overview is one more. A modul
 
 If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
 
+## Links in the overview
+
+After Claude writes the overview, Doc-Bot turns every code span that is exactly a module name (such as `` `lib` `` or `` `src/util/` ``) into a link to that module's page. The links are added by code, not by Claude, so they always point at real pages. Spans like `` `lib.add()` ``, text inside code blocks, and the top-level files module are left alone, and so is a module whose page failed and does not exist yet. In a dry run the links point at the sibling `.html` file. The overview prompt now asks for module names in backticks; an overview already published is updated the next time any module changes (or with `force`).
+
 ## Run report and dashboard
 
 Every run writes `docbot-report.json` (change the path with the `report-path` input or `--report`; an empty value turns it off) and the action uploads it as the `docbot-report` build artifact. It holds the commit, timing, status, model settings, written/skipped/failed modules, token usage, and one row per page with its title, URL and summary. It contains no keys or tokens. A run stopped by an API error still leaves a report with `status: failed` and the error, but no page rows. A report that cannot be written is logged as a warning and never fails the run.
