@@ -12,7 +12,7 @@ from .config import Config
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .render import build_page, info_panel
 from .scanner import ROOT_MODULE, Module, scan
-from .writer import PROMPT_VERSION, ContentError, Writer, estimate_requests
+from .writer import PROMPT_VERSION, ContentError, Usage, Writer, estimate_requests
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ class Result:
     failed: dict[str, str] = field(default_factory=dict)  # module name -> reason
     urls: dict[str, str] = field(default_factory=dict)
     stale: list[str] = field(default_factory=list)  # titles newly labelled outdated
+    usage: Usage = field(default_factory=Usage)  # tokens used by Claude during this run
 
 
 @dataclass
@@ -139,6 +140,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
     log.info("Found %d modules in %s", len(modules), cfg.repo_name)
 
     writer = writer or Writer(cfg.anthropic_api_key, cfg.model, cfg.effort)
+    result.usage = writer.usage
     repo = cfg.repo_name
     overview_title = repo
 

@@ -4,7 +4,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Next
 
-- [ ] **Token usage.** Add up the tokens used per run and show them in the run summary.
 
 ## Later
 
@@ -25,6 +24,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Token usage: the run summary and console show Claude requests and tokens (input, output, cache read, cache write) for the run
 - [x] Dry-run name clashes: pages whose titles slug to the same filename get a short title hash suffix instead of overwriting each other
 - [x] Oversized files: a file larger than the request budget is split at line breaks and summarized in parts
 - [x] Stale pages: pages for deleted or renamed modules get a `docbot-outdated` label

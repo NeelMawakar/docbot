@@ -322,3 +322,41 @@ def test_plan_cli_needs_no_keys_and_makes_no_calls(sample_repo, monkeypatch, cap
 def test_plan_cli_reports_no_files(tmp_path, capsys):
     assert cli.main(["--repo-root", str(tmp_path), "--plan"]) == 0
     assert "No source files matched" in capsys.readouterr().out
+
+
+def test_run_result_carries_token_usage(sample_repo):
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(input_tokens=10, output_tokens=2)
+    writer = Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic(usage=usage))
+    result = run(_cfg(sample_repo), writer=writer, confluence=FakeConfluence())
+    # One request per module plus the overview.
+    assert result.usage.requests == len(result.written) + 1
+    assert result.usage.total == 12 * result.usage.requests
+
+
+def test_unchanged_run_makes_no_requests(sample_repo):
+    conf = FakeConfluence()
+    first = Writer("k", "m", "medium", client=FakeAnthropic())
+    run(_cfg(sample_repo), writer=first, confluence=conf)
+    second = Writer("k", "m", "medium", client=FakeAnthropic())
+    result = run(_cfg(sample_repo), writer=second, confluence=conf)
+    assert result.usage.requests == 0
+
+
+def test_step_summary_shows_token_usage(monkeypatch, tmp_path):
+    from docbot.writer import Usage
+
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    cli.write_step_summary(Result(usage=Usage(3, 1200, 340, 0, 56)))
+    text = summary.read_text(encoding="utf-8")
+    assert "Claude requests: 3. Tokens used: 1,596." in text
+    assert "| 1,200 | 340 | 0 | 56 |" in text
+
+
+def test_step_summary_omits_usage_when_nothing_was_requested(monkeypatch, tmp_path):
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    cli.write_step_summary(Result())
+    assert "Tokens" not in summary.read_text(encoding="utf-8")

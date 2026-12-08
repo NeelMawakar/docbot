@@ -58,7 +58,7 @@ Copy [`examples/consumer-workflow.yml`](examples/consumer-workflow.yml) to `.git
 
 ### 4. Run it
 
-Push to `main`, or open the **Actions** tab → **Docs** → **Run workflow**. The run summary links to every page it wrote.
+Push to `main`, or open the **Actions** tab → **Docs** → **Run workflow**. The run summary links to every page it wrote and shows how many Claude requests and tokens the run used (input, output, and prompt-cache read and write). Unchanged modules cost nothing, so a run with no changes reports no usage.
 
 This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows/docs.yml). That workflow is skipped until the `CONFLUENCE_SPACE_KEY` variable is set.
 

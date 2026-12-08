@@ -74,3 +74,47 @@ def test_extract_summary():
     md = "## Purpose\nFirst line.\nSecond.\n\n## Key components\nTable"
     assert extract_summary(md) == "First line.\nSecond."
     assert extract_summary("no headings here") == "no headings here"
+
+
+def _usage(**kw):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(**kw)
+
+
+def test_usage_adds_up_every_request(monkeypatch):
+    from docbot.writer import Usage
+
+    client = FakeAnthropic(
+        usage=_usage(
+            input_tokens=100,
+            output_tokens=20,
+            cache_read_input_tokens=5,
+            cache_creation_input_tokens=7,
+        )
+    )
+    w = Writer("key", "claude-opus-5-5", "medium", client=client)
+    w.document_overview("r", {}, [])
+    w.document_overview("r", {}, [])
+    assert w.usage == Usage(2, 200, 40, 10, 14)
+    assert w.usage.total == 264
+
+
+def test_usage_tolerates_missing_and_null_figures():
+    # No usage object, None fields (cache fields can be null) and odd types all count as zero.
+    odd = _usage(input_tokens=3, output_tokens=None, cache_read_input_tokens="x")
+    client = FakeAnthropic(usage=odd)
+    w = Writer("key", "claude-opus-5-5", "medium", client=client)
+    w.document_overview("r", {}, [])
+    assert (w.usage.requests, w.usage.input_tokens, w.usage.total) == (1, 3, 3)
+    w2 = Writer("key", "claude-opus-5-5", "medium", client=FakeAnthropic())
+    w2.document_overview("r", {}, [])
+    assert (w2.usage.requests, w2.usage.total) == (1, 0)
+
+
+def test_refused_request_still_counts_its_tokens():
+    client = FakeAnthropic(stop_reason="refusal", usage=_usage(input_tokens=50, output_tokens=1))
+    w = Writer("key", "claude-opus-5-5", "medium", client=client)
+    with pytest.raises(WriterError):
+        w.document_overview("r", {}, [])
+    assert w.usage.total == 51
