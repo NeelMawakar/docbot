@@ -10,7 +10,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Deeper work
 
-- [ ] **Code graph.** Parse Python with `ast` into a graph of modules, symbols, imports and calls. Design it so other languages can be added.
 - [ ] **Fact checking.** Check every symbol, file and signature a generated page mentions against the code graph. Send mistakes back for one correction, then flag whatever is still wrong on the page.
 - [ ] **Impact-aware updates.** Use the graph to regenerate pages whose dependencies changed their public interface, not only pages whose own files changed.
 - [ ] **Architecture diagrams.** Draw module dependencies from the graph, never from the model's guess, including import cycles.
@@ -20,6 +19,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Code graph: `--graph` prints Python symbols, imports and calls from `ast`; other languages plug in through `register_parser`
 - [x] Markdown output: `output: markdown` writes pages to a `docs/` folder, with links and unchanged-module skipping
 - [x] Links between pages: module names in the overview link to their Confluence pages
 - [x] Real data in the dashboard: each run saves a JSON report that `frontend/` reads, falling back to mock data
