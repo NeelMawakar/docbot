@@ -7,7 +7,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Later
 
-- [ ] **Markdown output.** Publish to a `docs/` folder for teams that don't use Confluence.
 
 ## Deeper work
 
@@ -21,6 +20,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Markdown output: `output: markdown` writes pages to a `docs/` folder, with links and unchanged-module skipping
 - [x] Links between pages: module names in the overview link to their Confluence pages
 - [x] Real data in the dashboard: each run saves a JSON report that `frontend/` reads, falling back to mock data
 - [x] Parallel writing: the `concurrency` input documents several modules at once; publishing stays sequential and ordered

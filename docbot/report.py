@@ -65,7 +65,7 @@ def build_report(
         "pages": [vars(p) for p in result.pages],
     }
     if error:
-        report["error"] = error
+        report["error"] = error[:500]
     return report
 
 

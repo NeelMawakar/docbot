@@ -65,6 +65,14 @@ inputs:
     description: Regenerate every page even if the code hasn't changed.
     required: false
     default: "false"
+  output:
+    description: Where pages go, confluence or markdown. With markdown no Confluence settings are needed.
+    required: false
+    default: confluence
+  markdown-dir:
+    description: Folder for Markdown pages when output is markdown, relative to the repository.
+    required: false
+    default: docs
   report-path:
     description: Where to write the JSON run report that the dashboard in frontend/ reads. Empty turns it off.
     required: false
@@ -100,6 +108,8 @@ runs:
         INPUT_REPO_NAME: ${{ inputs.repo-name }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
         INPUT_FORCE: ${{ inputs.force }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_MARKDOWN_DIR: ${{ inputs.markdown-dir }}
         INPUT_REPORT_PATH: ${{ inputs.report-path }}
       run: python -m docbot --repo-root "${{ github.workspace }}"
 
