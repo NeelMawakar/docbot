@@ -13,10 +13,11 @@ from pathlib import Path
 
 from .config import Config, ConfigError
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
+from .diagram import architecture_section
 from .graph import CodeGraph
 from .render import build_page, info_panel, link_modules
 from .report import PageRecord
-from .scanner import ROOT_MODULE, Module, scan
+from .scanner import ROOT_MODULE, Module, module_name, scan
 from .writer import PROMPT_VERSION, ContentError, ModuleDoc, Usage, Writer, estimate_requests
 
 log = logging.getLogger(__name__)
@@ -80,6 +81,19 @@ def plan(cfg: Config) -> list[PlanRow]:
 def build_graph(cfg: Config) -> CodeGraph:
     """The code graph of every scanned file. Needs no credentials and makes no network calls."""
     return CodeGraph.build([f for m in _scan(cfg) for f in m.files])
+
+
+def _overview_markdown(
+    writer: Writer, cfg: Config, modules: list[Module], summaries: dict[str, str], mermaid: bool
+) -> str:
+    """The model's overview followed by the dependency section drawn from the code graph."""
+    top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
+    md = writer.document_overview(cfg.repo_name, summaries, top)
+    graph = CodeGraph.build([f for m in modules for f in m.files])
+    section = architecture_section(
+        graph, lambda path: module_name(path, cfg.module_depth), mermaid=mermaid
+    )
+    return f"{md.rstrip()}\n\n{section}" if section else md
 
 
 def module_title(repo: str, module: str) -> str:
@@ -291,8 +305,7 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
         or old.get(repo, {}).get("hash") != ov_digest
         or not index.exists()
     ):
-        top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
-        md = writer.document_overview(repo, summaries, top)
+        md = _overview_markdown(writer, cfg, modules, summaries, mermaid=True)
         existing = {t: f for t, f in files.items() if Path(f).exists()}
         md = link_modules(md, _module_urls(modules, repo, existing, dry=True))
         pub.save_page(repo, md, name="index")
@@ -346,8 +359,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             result.pages.append(
                 PageRecord(m.name, title, "written", len(m.files), result.urls[title], doc.summary)
             )
-        top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
-        md = writer.document_overview(repo, summaries, top)
+        md = _overview_markdown(writer, cfg, modules, summaries, mermaid=False)
         md = link_modules(md, _module_urls(modules, repo, result.urls, dry=True))
         result.urls[overview_title] = dry.save(
             overview_title, md, build_page(md, repo, cfg.commit_sha)
@@ -437,8 +449,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
     if changed or cfg.force or conf.get_state(overview.id).get("hash") != ov_digest:
         overview_status = "written"
         log.info("Writing overview")
-        top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
-        md = writer.document_overview(repo, summaries, top)
+        md = _overview_markdown(writer, cfg, modules, summaries, mermaid=False)
         md = link_modules(md, _module_urls(modules, repo, result.urls, dry=False))
         overview = conf.update_page(overview, build_page(md, repo, cfg.commit_sha), message)
         conf.set_state(overview.id, {"hash": ov_digest})
