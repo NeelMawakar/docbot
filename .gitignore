@@ -9,3 +9,4 @@ build/
 dist/
 docbot-out/
 .env
+docbot-report.json

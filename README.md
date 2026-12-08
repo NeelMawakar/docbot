@@ -108,6 +108,12 @@ Each changed module is one Claude request, and the overview is one more. A modul
 
 If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
 
+## Run report and dashboard
+
+Every run writes `docbot-report.json` (change the path with the `report-path` input or `--report`; an empty value turns it off) and the action uploads it as the `docbot-report` build artifact. It holds the commit, timing, status, model settings, written/skipped/failed modules, token usage, and one row per page with its title, URL and summary. It contains no keys or tokens. A run stopped by an API error still leaves a report with `status: failed` and the error, but no page rows. A report that cannot be written is logged as a warning and never fails the run.
+
+The dashboard in `frontend/` reads these files. Serve the folder (`python -m http.server --directory frontend`), put one or more reports next to it as `report.json`, or pass them as `?report=a.json&report=b.json`. Reports for the same repository become its run history; the newest one supplies the page list. With no readable report it shows mock data. The run buttons and settings form only work on mock data. With real reports, settings come from your workflow file. Page previews show each module's summary and a link to Confluence, not the full page.
+
 ## Planning a run
 
 `python -m docbot --plan` lists each module, its file count and how many Claude requests documenting it would take, plus one for the overview. It needs no API key or Confluence settings and makes no network calls. The numbers are a worst case: it can't see Confluence, so it counts modules that a real run would skip as unchanged.
@@ -138,3 +144,5 @@ Code layout:
 - `docbot/render.py`: converts Markdown to Confluence storage format
 - `docbot/confluence.py`: the Confluence v2 REST client
 - `docbot/pipeline.py`: runs the steps in order
+- `docbot/report.py`: the JSON run report
+- `frontend/`: the dashboard; `reports.js` turns reports into what it draws

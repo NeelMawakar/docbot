@@ -65,6 +65,10 @@ inputs:
     description: Regenerate every page even if the code hasn't changed.
     required: false
     default: "false"
+  report-path:
+    description: Where to write the JSON run report that the dashboard in frontend/ reads. Empty turns it off.
+    required: false
+    default: docbot-report.json
 
 runs:
   using: composite
@@ -96,6 +100,7 @@ runs:
         INPUT_REPO_NAME: ${{ inputs.repo-name }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
         INPUT_FORCE: ${{ inputs.force }}
+        INPUT_REPORT_PATH: ${{ inputs.report-path }}
       run: python -m docbot --repo-root "${{ github.workspace }}"
 
     - name: Upload dry-run pages
@@ -104,3 +109,11 @@ runs:
       with:
         name: docbot-pages
         path: docbot-out/
+
+    - name: Upload run report
+      if: always() && inputs.report-path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: docbot-report
+        path: ${{ inputs.report-path }}
+        if-no-files-found: ignore

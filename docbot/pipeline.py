@@ -13,11 +13,13 @@ from pathlib import Path
 from .config import Config
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .render import build_page, info_panel
+from .report import PageRecord
 from .scanner import ROOT_MODULE, Module, scan
 from .writer import PROMPT_VERSION, ContentError, ModuleDoc, Usage, Writer, estimate_requests
 
 log = logging.getLogger(__name__)
 
+OVERVIEW = "(overview)"
 NO_SUMMARY = "No documentation is available for this module yet."
 
 
@@ -29,6 +31,7 @@ class Result:
     urls: dict[str, str] = field(default_factory=dict)
     stale: list[str] = field(default_factory=list)  # titles newly labelled outdated
     usage: Usage = field(default_factory=Usage)  # tokens used by Claude during this run
+    pages: list[PageRecord] = field(default_factory=list)  # one per module, for the report
 
 
 @dataclass
@@ -49,7 +52,7 @@ def plan(cfg: Config) -> list[PlanRow]:
     if not modules:
         return []
     rows = [PlanRow(m.name, len(m.files), estimate_requests(m)) for m in modules]
-    rows.append(PlanRow("(overview)", 0, 1))
+    rows.append(PlanRow(OVERVIEW, 0, 1))
     return rows
 
 
@@ -184,16 +187,25 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
                 log.error("Could not document %s: %s", m.name, doc)
                 result.failed[m.name] = str(doc)
                 summaries[m.name] = NO_SUMMARY
+                result.pages.append(
+                    PageRecord(m.name, module_title(repo, m.name), "failed", len(m.files))
+                )
                 continue
             title = module_title(repo, m.name)
             storage = build_page(doc.markdown, repo, cfg.commit_sha)
             result.urls[title] = dry.save(title, doc.markdown, storage)
             result.written.append(m.name)
             summaries[m.name] = doc.summary
+            result.pages.append(
+                PageRecord(m.name, title, "written", len(m.files), result.urls[title], doc.summary)
+            )
         top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
         md = writer.document_overview(repo, summaries, top)
         result.urls[overview_title] = dry.save(
             overview_title, md, build_page(md, repo, cfg.commit_sha)
+        )
+        result.pages.insert(
+            0, PageRecord(OVERVIEW, overview_title, "written", 0, result.urls[overview_title])
         )
         return result
 
@@ -236,6 +248,11 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             summaries[m.name] = state.get("summary", "")
             result.skipped.append(m.name)
             result.urls[title] = existing.url
+            result.pages.append(
+                PageRecord(
+                    m.name, title, "unchanged", len(m.files), existing.url, summaries[m.name]
+                )
+            )
         else:
             pending.append(m)
 
@@ -247,6 +264,9 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             log.error("Could not document %s: %s", m.name, doc)
             result.failed[m.name] = str(doc)
             summaries[m.name] = state.get("summary") or NO_SUMMARY
+            result.pages.append(
+                PageRecord(m.name, title, "failed", len(m.files), existing.url if existing else "")
+            )
             continue
         body = build_page(doc.markdown, repo, cfg.commit_sha)
         if existing:
@@ -257,16 +277,22 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.urls[title] = page.url
+        result.pages.append(
+            PageRecord(m.name, title, "written", len(m.files), page.url, doc.summary)
+        )
         changed = True
 
     _mark_stale(conf, overview.id, repo, {module_title(repo, m.name) for m in modules}, result)
 
     ov_digest = overview_hash(modules, salt)
+    overview_status = "unchanged"
     if changed or cfg.force or conf.get_state(overview.id).get("hash") != ov_digest:
+        overview_status = "written"
         log.info("Writing overview")
         top = next((m.files for m in modules if m.name == ROOT_MODULE), [])
         md = writer.document_overview(repo, summaries, top)
         overview = conf.update_page(overview, build_page(md, repo, cfg.commit_sha), message)
         conf.set_state(overview.id, {"hash": ov_digest})
     result.urls[overview_title] = overview.url
+    result.pages.insert(0, PageRecord(OVERVIEW, overview_title, overview_status, 0, overview.url))
     return result
