@@ -360,3 +360,73 @@ def test_step_summary_omits_usage_when_nothing_was_requested(monkeypatch, tmp_pa
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     cli.write_step_summary(Result())
     assert "Tokens" not in summary.read_text(encoding="utf-8")
+
+
+class _Barrier(Writer):
+    """Only finishes a module once `n` modules are in flight, proving they overlap."""
+
+    def __init__(self, n):
+        super().__init__("k", "claude-opus-5-5", "medium", client=FakeAnthropic())
+        import threading
+
+        self.barrier = threading.Barrier(n, timeout=5)
+
+    def document_module(self, module, repo):
+        self.barrier.wait()
+        return super().document_module(module, repo)
+
+
+def test_concurrency_runs_modules_at_the_same_time(sample_repo):
+    cfg = _cfg(sample_repo)
+    cfg.concurrency = 3  # the sample repo has three modules
+    conf = FakeConfluence()
+    result = run(cfg, writer=_Barrier(3), confluence=conf)
+    assert sorted(result.written) == ["(root)", "lib", "src"]
+    assert result.usage.requests == 4
+
+
+def test_parallel_run_publishes_in_module_order_with_same_result(sample_repo):
+    serial, parallel = FakeConfluence(), FakeConfluence()
+    cfg = _cfg(sample_repo)
+    r1 = run(cfg, writer=Writer("k", "m", "medium", client=FakeAnthropic()), confluence=serial)
+    cfg.concurrency = 4
+    r2 = run(cfg, writer=Writer("k", "m", "medium", client=FakeAnthropic()), confluence=parallel)
+    assert r1.written == r2.written
+    assert list(serial.pages) == list(parallel.pages)
+    assert r1.usage.requests == r2.usage.requests == 4
+
+
+def test_parallel_declined_module_does_not_stop_the_rest(sample_repo):
+    cfg = _cfg(sample_repo)
+    cfg.concurrency = 3
+    writer = FlakyWriter(["lib"], ContentError("declined"))
+    result = run(cfg, writer=writer, confluence=FakeConfluence())
+    assert result.failed == {"lib": "declined"}
+    assert sorted(result.written) == ["(root)", "src"]
+
+
+def test_parallel_account_error_still_stops_the_run(sample_repo):
+    cfg = _cfg(sample_repo)
+    cfg.concurrency = 3
+    with pytest.raises(WriterError, match="bad key"):
+        run(cfg, writer=FlakyWriter(["lib"], WriterError("bad key")), confluence=FakeConfluence())
+
+
+def test_parallel_only_writes_changed_modules(sample_repo):
+    conf = FakeConfluence()
+    cfg = _cfg(sample_repo)
+    cfg.concurrency = 3
+    run(cfg, writer=Writer("k", "m", "medium", client=FakeAnthropic()), confluence=conf)
+    (sample_repo / "lib" / "math.py").write_text("def sub(a, b):\n    return a - b\n")
+    second = Writer("k", "m", "medium", client=FakeAnthropic())
+    result = run(cfg, writer=second, confluence=conf)
+    assert result.written == ["lib"]
+    assert second.usage.requests == 2  # the module and the overview
+
+
+def test_parallel_dry_run(sample_repo, tmp_path):
+    cfg = _cfg(sample_repo)
+    cfg.dry_run, cfg.out_dir, cfg.concurrency = True, str(tmp_path / "out"), 3
+    result = run(cfg, writer=Writer("k", "m", "medium", client=FakeAnthropic()))
+    assert sorted(result.written) == ["(root)", "lib", "src"]
+    assert len(list((tmp_path / "out").glob("*.md"))) == 4

@@ -78,6 +78,7 @@ This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows
 | `exclude` | built-in list | Extra patterns to skip, added to the built-in list of lock files, build output, images and `.env` files |
 | `module-depth` | `1` | `1` gives each top-level folder a page. `2` gives each second-level folder a page. |
 | `max-file-kb` | `200` | Skip files larger than this. A kept file bigger than one request's budget (about 300,000 characters) is split into parts at line breaks and summarized part by part |
+| `concurrency` | `1` | How many modules to document at once, from 1 to 16. Only the Claude requests run in parallel; pages are still published one at a time, in module order. Higher values finish sooner but are more likely to hit API rate limits, which the client retries |
 | `repo-name` | GitHub repo name | Name used in page titles |
 | `dry-run` | `false` | Build the pages and upload them as a build artifact, without publishing |
 | `force` | `false` | Regenerate every page, even ones whose code hasn't changed |

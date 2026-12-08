@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 
 import anthropic
 
@@ -103,16 +104,19 @@ class Usage:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    # Requests can finish on several threads at once.
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, usage) -> None:
         """Count one response. A response without usage figures still counts as a request."""
-        self.requests += 1
-        if usage is None:
-            return
-        self.input_tokens += _count(usage, "input_tokens")
-        self.output_tokens += _count(usage, "output_tokens")
-        self.cache_read_tokens += _count(usage, "cache_read_input_tokens")
-        self.cache_write_tokens += _count(usage, "cache_creation_input_tokens")
+        with self._lock:
+            self.requests += 1
+            if usage is None:
+                return
+            self.input_tokens += _count(usage, "input_tokens")
+            self.output_tokens += _count(usage, "output_tokens")
+            self.cache_read_tokens += _count(usage, "cache_read_input_tokens")
+            self.cache_write_tokens += _count(usage, "cache_creation_input_tokens")
 
     @property
     def total(self) -> int:

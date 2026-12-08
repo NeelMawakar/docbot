@@ -7,7 +7,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Later
 
-- [ ] **Parallel writing.** Document several modules at once, with a configurable limit.
 - [ ] **Links between pages.** Link module names in the overview to their Confluence pages.
 - [ ] **Real data in the dashboard.** Save a JSON report for each run and have `frontend/` read it instead of `mock-data.js`.
 - [ ] **Markdown output.** Publish to a `docs/` folder for teams that don't use Confluence.
@@ -24,6 +23,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Parallel writing: the `concurrency` input documents several modules at once; publishing stays sequential and ordered
 - [x] Token usage: the run summary and console show Claude requests and tokens (input, output, cache read, cache write) for the run
 - [x] Dry-run name clashes: pages whose titles slug to the same filename get a short title hash suffix instead of overwriting each other
 - [x] Oversized files: a file larger than the request budget is split at line breaks and summarized in parts

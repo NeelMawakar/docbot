@@ -118,3 +118,14 @@ def test_refused_request_still_counts_its_tokens():
     with pytest.raises(WriterError):
         w.document_overview("r", {}, [])
     assert w.usage.total == 51
+
+
+def test_usage_is_exact_when_requests_finish_on_many_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from docbot.writer import Usage
+
+    usage, one = Usage(), _usage(input_tokens=1, output_tokens=2)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: usage.add(one), range(4000)))
+    assert (usage.requests, usage.input_tokens, usage.output_tokens) == (4000, 4000, 8000)

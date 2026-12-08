@@ -23,6 +23,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--model", help="Claude model ID")
     p.add_argument("--effort", help="low, medium, high, xhigh or max")
     p.add_argument("--module-depth", type=int, help="Directory depth that defines a module")
+    p.add_argument("--concurrency", type=int, help="Modules to document at once (default: 1)")
     p.add_argument("--dry-run", action="store_true", help="Write pages to ./docbot-out only")
     p.add_argument(
         "--plan",
@@ -37,7 +38,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def build_config(args: argparse.Namespace) -> Config:
     cfg = Config.from_env()
-    for name in ("repo_root", "repo_name", "model", "effort", "module_depth", "out_dir"):
+    names = ("repo_root", "repo_name", "model", "effort", "module_depth", "concurrency", "out_dir")
+    for name in names:
         value = getattr(args, name)
         if value is not None:
             setattr(cfg, name, value)
