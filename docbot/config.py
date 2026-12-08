@@ -33,6 +33,8 @@ DEFAULT_EXCLUDE = [
     ".env.*",
 ]
 
+# Higher values mostly trigger rate limits; the API client already retries those.
+MAX_CONCURRENCY = 16
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -78,6 +80,7 @@ class Config:
     exclude: list[str] = field(default_factory=lambda: list(DEFAULT_EXCLUDE))
     module_depth: int = 1
     max_file_kb: int = 200
+    concurrency: int = 1
 
     dry_run: bool = False
     force: bool = False
@@ -107,6 +110,7 @@ class Config:
             parent_page_id=get("parent-page-id"),
             module_depth=_parse_int("module-depth", get("module-depth"), cls.module_depth),
             max_file_kb=_parse_int("max-file-kb", get("max-file-kb"), cls.max_file_kb),
+            concurrency=_parse_int("concurrency", get("concurrency"), cls.concurrency),
             dry_run=_truthy(get("dry-run", "false")),
             force=_truthy(get("force", "false")),
         )
@@ -139,5 +143,7 @@ class Config:
             raise ConfigError("module-depth must be 1 or more")
         if self.max_file_kb < 1:
             raise ConfigError("max-file-kb must be 1 or more")
+        if not 1 <= self.concurrency <= MAX_CONCURRENCY:
+            raise ConfigError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
         if self.confluence_base_url and not self.confluence_base_url.startswith("https://"):
             raise ConfigError("confluence-base-url must start with https://")

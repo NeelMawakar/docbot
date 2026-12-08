@@ -49,6 +49,10 @@ inputs:
     description: Skip files larger than this many kilobytes.
     required: false
     default: "200"
+  concurrency:
+    description: How many modules to document at once (1 to 16). Higher is faster but more likely to hit API rate limits.
+    required: false
+    default: "1"
   repo-name:
     description: Name used in page titles. Defaults to the GitHub repository name.
     required: false
@@ -88,6 +92,7 @@ runs:
         INPUT_EXCLUDE: ${{ inputs.exclude }}
         INPUT_MODULE_DEPTH: ${{ inputs.module-depth }}
         INPUT_MAX_FILE_KB: ${{ inputs.max-file-kb }}
+        INPUT_CONCURRENCY: ${{ inputs.concurrency }}
         INPUT_REPO_NAME: ${{ inputs.repo-name }}
         INPUT_DRY_RUN: ${{ inputs.dry-run }}
         INPUT_FORCE: ${{ inputs.force }}

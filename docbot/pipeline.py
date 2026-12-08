@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from .config import Config
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .render import build_page, info_panel
 from .scanner import ROOT_MODULE, Module, scan
-from .writer import PROMPT_VERSION, ContentError, Usage, Writer, estimate_requests
+from .writer import PROMPT_VERSION, ContentError, ModuleDoc, Usage, Writer, estimate_requests
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +105,36 @@ class _DryRunPublisher:
         return str(base.with_suffix(".html"))
 
 
+def _documents(
+    writer: Writer, modules: list[Module], repo: str, workers: int
+) -> Iterator[tuple[Module, ModuleDoc | ContentError]]:
+    """Document modules on up to `workers` threads, yielding results in module order.
+
+    Only Claude requests run in parallel. The caller publishes each result as it is
+    yielded, so Confluence is still called from one thread, in a stable order. A
+    `ContentError` is yielded as a value so one declined module does not stop the rest.
+    Any other error is raised when its turn comes, and modules not yet started are dropped.
+    """
+
+    def work(m: Module) -> ModuleDoc | ContentError:
+        log.info("Writing %s (%d files)", m.name, len(m.files))
+        try:
+            return writer.document_module(m, repo)
+        except ContentError as e:
+            return e
+
+    if not modules:
+        return
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = [pool.submit(work, m) for m in modules]
+        try:
+            for m, future in zip(modules, futures, strict=True):
+                yield m, future.result()
+        finally:
+            for future in futures:
+                future.cancel()
+
+
 def _mark_stale(
     conf: Confluence, overview_id: str, repo: str, current: set[str], result: Result
 ) -> None:
@@ -147,13 +179,10 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
     if cfg.dry_run:
         dry = _DryRunPublisher(cfg.out_dir)
         summaries = {}
-        for m in modules:
-            log.info("Writing %s (%d files)", m.name, len(m.files))
-            try:
-                doc = writer.document_module(m, repo)
-            except ContentError as e:
-                log.error("Could not document %s: %s", m.name, e)
-                result.failed[m.name] = str(e)
+        for m, doc in _documents(writer, modules, repo, cfg.concurrency):
+            if isinstance(doc, ContentError):
+                log.error("Could not document %s: %s", m.name, doc)
+                result.failed[m.name] = str(doc)
                 summaries[m.name] = NO_SUMMARY
                 continue
             title = module_title(repo, m.name)
@@ -188,6 +217,9 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
 
     summaries: dict[str, str] = {}
     changed = False
+    # Decide what is current before any request is sent, so only stale modules are paid for.
+    pending: list[Module] = []
+    known: dict[str, tuple] = {}  # module name -> (existing page, state, digest)
     for m in modules:
         title = module_title(repo, m.name)
         digest = m.content_hash(salt)
@@ -198,20 +230,22 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             conf.remove_label(existing.id, OUTDATED_LABEL)
             state = {k: v for k, v in state.items() if k != "stale"}
             conf.set_state(existing.id, state)
+        known[m.name] = (existing, state, digest)
         if existing and not cfg.force and state.get("hash") == digest:
             log.info("Unchanged: %s", m.name)
             summaries[m.name] = state.get("summary", "")
             result.skipped.append(m.name)
             result.urls[title] = existing.url
-            continue
+        else:
+            pending.append(m)
 
-        log.info("Writing %s (%d files)", m.name, len(m.files))
-        try:
-            doc = writer.document_module(m, repo)
-        except ContentError as e:
+    for m, doc in _documents(writer, pending, repo, cfg.concurrency):
+        title = module_title(repo, m.name)
+        existing, state, digest = known[m.name]
+        if isinstance(doc, ContentError):
             # Leave the old page and its hash alone, so the next run tries this module again.
-            log.error("Could not document %s: %s", m.name, e)
-            result.failed[m.name] = str(e)
+            log.error("Could not document %s: %s", m.name, doc)
+            result.failed[m.name] = str(doc)
             summaries[m.name] = state.get("summary") or NO_SUMMARY
             continue
         body = build_page(doc.markdown, repo, cfg.commit_sha)
