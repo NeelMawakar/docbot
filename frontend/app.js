@@ -13,8 +13,12 @@
         reports.push(...(Array.isArray(json) ? json : [json]));
       } catch (e) { /* missing or unreadable: skip it */ }
     }
-    const real = window.DocbotReports.toData(reports);
-    return real.repos.length ? real : window.MOCK;
+    try {
+      const real = window.DocbotReports.toData(reports);
+      return real.repos.length ? real : window.MOCK;
+    } catch (e) {
+      return window.MOCK; // a malformed report must not blank the page
+    }
   }
   const $ = (id) => document.getElementById(id);
   const data = await load();

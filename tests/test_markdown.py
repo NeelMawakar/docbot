@@ -148,3 +148,26 @@ def test_cli_flags_pick_markdown_output(sample_repo, monkeypatch):
     code = cli.main(["--repo-root", str(sample_repo), "--output", "markdown",
                      "--markdown-dir", "pages"])
     assert code == 0 and (sample_repo / "pages" / "index.md").exists()
+
+
+def test_hand_written_index_is_never_overwritten(sample_repo):
+    docs = sample_repo / "docs"
+    docs.mkdir()
+    (docs / "index.md").write_text("my notes", encoding="utf-8")
+    with pytest.raises(ConfigError, match="not written by Doc-Bot"):
+        run(_cfg(sample_repo), writer=_writer())
+    assert (docs / "index.md").read_text(encoding="utf-8") == "my notes"
+
+
+def test_removed_module_leaves_its_file(sample_repo):
+    run(_cfg(sample_repo), writer=_writer())
+    for f in (sample_repo / "lib").glob("*"):
+        f.unlink()
+    run(_cfg(sample_repo), writer=_writer())
+    assert (sample_repo / "docs" / "sample-lib.md").exists()
+
+
+def test_output_is_case_insensitive_in_validate():
+    cfg = Config(repo_name="r", anthropic_api_key="k", output="Markdown")
+    cfg.validate()
+    assert cfg.output == "markdown"

@@ -15,4 +15,9 @@ assert.ok(r.pages[1].body.includes("&lt;b&gt;"), "summary is escaped");
 assert.ok(!r.pages[1].body.includes("javascript:"), "non-http links are dropped");
 assert.ok(r.pages[0].body.includes("No summary"));
 assert.strictEqual(toData([]).repos.length, 0);
+// Malformed but versioned reports must not throw.
+const bad = { version: 1, repo: "b", started: "2026-01-01T00:00:00Z", pages: "no", include: "a", failed: 3 };
+assert.doesNotThrow(() => toData([bad]));
+assert.strictEqual(toData([bad]).repos[0].pages.length, 0);
+assert.strictEqual(toData([{ ...bad, started: "bad" }]).repos.length, 0, "bad dates are rejected");
 console.log("ok");

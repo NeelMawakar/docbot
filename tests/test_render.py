@@ -55,7 +55,7 @@ def test_link_modules_handles_tables_and_repeats():
 
 def test_link_modules_escapes_awkward_urls():
     out = link_modules("`lib`", {"lib": "https://x/a (b)"})
-    assert out == "[`lib`](https://x/a%20(b%29)"
+    assert out == "[`lib`](https://x/a%20%28b%29)"
 
 
 def test_link_modules_without_urls_changes_nothing():
@@ -65,3 +65,22 @@ def test_link_modules_without_urls_changes_nothing():
 def test_linked_overview_becomes_an_anchor():
     out = markdown_to_storage(link_modules("| `lib` | x |", URLS))
     assert '<a href="https://x/lib"><code>lib</code></a>' in out
+
+
+def test_link_modules_does_not_nest_links_inside_link_text():
+    md = "[the `lib` module](https://y/) and `lib`"
+    assert link_modules(md, URLS) == "[the `lib` module](https://y/) and [`lib`](https://x/lib)"
+
+
+def test_link_modules_ignores_double_backtick_spans():
+    assert link_modules("``lib``", URLS) == "``lib``"
+
+
+def test_link_modules_fence_closes_only_with_its_own_marker():
+    md = "```\n~~~\n`lib`\n```\n`lib`"
+    out = link_modules(md, URLS)
+    assert out.split("\n")[2] == "`lib`" and out.endswith("[`lib`](https://x/lib)")
+
+
+def test_link_modules_escapes_open_parens_too():
+    assert link_modules("`lib`", {"lib": "https://x/a(b)"}) == "[`lib`](https://x/a%28b%29)"

@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import Config
+from .config import Config, ConfigError
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .render import build_page, info_panel, link_modules
 from .report import PageRecord
@@ -224,6 +224,14 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
     """Publish to a folder of Markdown files. Unchanged modules are skipped using a state file."""
     repo = cfg.repo_name
     pub = _MarkdownPublisher(str(markdown_root(cfg)))
+    index = pub.out / "index.md"
+    if index.exists() and not index.read_text(encoding="utf-8", errors="replace").startswith(
+        _MarkdownPublisher.NOTE
+    ):
+        raise ConfigError(
+            f"{index} exists and was not written by Doc-Bot. "
+            "Move it or choose another markdown-dir."
+        )
     state_path = pub.out / STATE_FILE
     old = _load_state(state_path)
     new: dict[str, dict] = {}
@@ -269,7 +277,6 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
     result.urls.update(files)
 
     ov_digest = overview_hash(modules, salt)
-    index = pub.out / "index.md"
     overview_status = "unchanged"
     if (
         result.written

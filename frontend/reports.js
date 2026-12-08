@@ -3,8 +3,10 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const STATUS = { written: "updated", unchanged: "unchanged", failed: "failed" };
 
+  const arr = (v) => (Array.isArray(v) ? v : []);
+
   function isReport(r) {
-    return !!r && typeof r === "object" && r.version === 1 && typeof r.repo === "string" && typeof r.started === "string";
+    return !!r && typeof r === "object" && r.version === 1 && typeof r.repo === "string" && typeof r.started === "string" && !Number.isNaN(Date.parse(r.started));
   }
 
   function pageBody(p) {
@@ -31,8 +33,8 @@
         model: latest.model,
         effort: latest.effort,
         moduleDepth: latest.module_depth,
-        include: (latest.include || []).join(", "),
-        exclude: (latest.exclude || []).join(", "),
+        include: arr(latest.include).join(", "),
+        exclude: arr(latest.exclude).join(", "),
         runs: list.map((r, i) => ({
           id: list.length - i,
           sha: r.commit || "—",
@@ -45,9 +47,9 @@
           skipped: r.skipped,
           inputTokens: r.usage?.input_tokens || 0,
           outputTokens: r.usage?.output_tokens || 0,
-          error: r.error || Object.entries(r.failed || {}).map(([m, why]) => `${m}: ${why}`).join("; "),
+          error: r.error || Object.entries(r.failed && typeof r.failed === "object" ? r.failed : {}).map(([m, why]) => `${m}: ${why}`).join("; "),
         })),
-        pages: (latest.pages || []).map((p) => ({
+        pages: arr(latest.pages).map((p) => ({
           module: p.module,
           title: p.title,
           status: STATUS[p.status] || p.status,

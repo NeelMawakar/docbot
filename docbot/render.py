@@ -63,33 +63,44 @@ def build_page(md: str, repo: str, commit_sha: str) -> str:
     return info_panel(note) + markdown_to_storage(md)
 
 
-_FENCE = re.compile(r"^\s*(```|~~~)")
-# A code span that is not already the text of a Markdown link.
-_CODE_SPAN = re.compile(r"(?<!\[)`([^`\n]+)`(?!\]|\()")
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+# A code span written with single backticks that is not already the text of a Markdown link.
+_CODE_SPAN = re.compile(r"(?<![`\[])`([^`\n]+)`(?![`\]\(])")
 
 
 def link_modules(md: str, urls: dict[str, str]) -> str:
     """Turn code spans that name a module into links to that module's page.
 
     Only a span whose whole text is a module name is linked (a trailing `/` is allowed), so
-    `lib` becomes a link but `lib.add()` does not. Fenced code blocks and spans that are
-    already inside a link are left alone. Modules without a URL are left as plain code.
+    `lib` becomes a link but `lib.add()` does not. Fenced code blocks, spans inside link
+    text, and spans with more than one backtick are left alone. Modules without a URL are
+    left as plain code.
     """
     if not urls:
         return md
-    in_fence = False
+    fence = ""  # the marker that opened the current code block, if any
     out = []
 
-    def replace(m: re.Match) -> str:
-        url = urls.get(m.group(1).strip().rstrip("/"))
-        if not url:
-            return m.group(0)
-        return f"[`{m.group(1)}`]({url.replace(')', '%29').replace(' ', '%20')})"
+    def link_line(line: str) -> str:
+        def replace(m: re.Match) -> str:
+            url = urls.get(m.group(1).strip().rstrip("/"))
+            before = line[: m.start()]
+            if not url or before.count("[") > before.count("]"):
+                return m.group(0)
+            safe = url.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+            return f"[`{m.group(1)}`]({safe})"
+
+        return _CODE_SPAN.sub(replace, line)
 
     for line in md.split("\n"):
-        if _FENCE.match(line):
-            in_fence = not in_fence
+        m = _FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = ""
+            out.append(line)
+        elif m:
+            fence = m.group(1)
             out.append(line)
         else:
-            out.append(line if in_fence else _CODE_SPAN.sub(replace, line))
+            out.append(link_line(line))
     return "\n".join(out)

@@ -137,6 +137,7 @@ class Config:
             missing.append("repo-name")
         if not self.anthropic_api_key and not self.plan:
             missing.append("anthropic-api-key")
+        self.output = self.output.strip().lower()
         if self.output not in OUTPUTS:
             raise ConfigError(f"output must be one of {', '.join(OUTPUTS)}")
         if self.publishes_to_confluence:

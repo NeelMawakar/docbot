@@ -134,3 +134,8 @@ def test_dashboard_converter(tmp_path):
     f.write_text(json.dumps([old, report, {"junk": True}]))
     out = subprocess.run(["node", str(script), str(f)], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "ok"
+
+
+def test_long_errors_are_truncated():
+    report = build_report(Config(repo_name="r"), Result(), T0, T0, error="x" * 5000)
+    assert len(report["error"]) == 500
