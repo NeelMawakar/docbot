@@ -6,10 +6,12 @@ import argparse
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 
 from .config import Config, ConfigError
 from .confluence import ConfluenceError
-from .pipeline import plan, run
+from .pipeline import Result, plan, run
+from .report import build_report, write_report
 from .writer import WriterError
 
 
@@ -32,6 +34,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
+    p.add_argument("--report", help="Where to write the JSON run report (empty to skip)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -46,6 +49,8 @@ def build_config(args: argparse.Namespace) -> Config:
     cfg.dry_run = cfg.dry_run or args.dry_run
     cfg.force = cfg.force or args.force
     cfg.plan = args.plan
+    if args.report is not None:
+        cfg.report_path = args.report
     if not cfg.repo_name:
         cfg.repo_name = os.path.basename(os.path.abspath(cfg.repo_root))
     return cfg
@@ -103,6 +108,17 @@ def print_plan(rows) -> None:
     print("Worst case: unchanged modules are skipped on real runs.")
 
 
+def save_report(cfg, result, started, error: str = "") -> None:
+    """Write the JSON report. A report that cannot be written never fails the run."""
+    if not cfg.report_path:
+        return
+    try:
+        report = build_report(cfg, result, started, datetime.now(timezone.utc), error)
+        write_report(cfg.report_path, report)
+    except OSError as e:
+        print(f"::warning::Could not write the report to {cfg.report_path}: {e}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(
@@ -113,10 +129,16 @@ def main(argv: list[str] | None = None) -> int:
         if (cfg := build_config(args)).plan:
             print_plan(plan(cfg))
             return 0
-        result = run(cfg)
+        started = datetime.now(timezone.utc)
+        try:
+            result = run(cfg)
+        except (ConfluenceError, WriterError) as e:
+            save_report(cfg, Result(), started, str(e))
+            raise
     except (ConfigError, ConfluenceError, WriterError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
+    save_report(cfg, result, started)
     write_step_summary(result)
     print(f"Done. Updated: {len(result.written)}, unchanged: {len(result.skipped)}")
     if result.usage.requests:

@@ -86,6 +86,7 @@ class Config:
     force: bool = False
     plan: bool = False
     out_dir: str = "docbot-out"
+    report_path: str = "docbot-report.json"  # empty turns the report off
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -113,6 +114,7 @@ class Config:
             concurrency=_parse_int("concurrency", get("concurrency"), cls.concurrency),
             dry_run=_truthy(get("dry-run", "false")),
             force=_truthy(get("force", "false")),
+            report_path=env.get("INPUT_REPORT_PATH", cls.report_path).strip(),
         )
         if inc := get("include"):
             cfg.include = _split_patterns(inc)

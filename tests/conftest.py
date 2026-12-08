@@ -53,3 +53,9 @@ class FakeAnthropic:
 @pytest.fixture
 def fake_client():
     return FakeAnthropic()
+
+
+@pytest.fixture(autouse=True)
+def _no_report_file(monkeypatch):
+    """Keep tests from writing docbot-report.json into the working directory."""
+    monkeypatch.setenv("INPUT_REPORT_PATH", "")
