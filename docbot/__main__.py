@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 
 from .config import Config, ConfigError
 from .confluence import ConfluenceError
-from .pipeline import Result, plan, run
+from .pipeline import Result, build_graph, plan, run
 from .report import build_report, write_report
 from .writer import WriterError
 
@@ -31,6 +32,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--plan",
         action="store_true",
         help="List modules and estimated Claude requests, without calling Claude or Confluence",
+    )
+    p.add_argument(
+        "--graph",
+        action="store_true",
+        help="Print the code graph (symbols, imports, calls) as JSON, without credentials",
     )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
@@ -131,6 +137,9 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(message)s",
     )
     try:
+        if args.graph:
+            print(json.dumps(build_graph(build_config(args)).to_dict(), indent=2))
+            return 0
         if (cfg := build_config(args)).plan:
             print_plan(plan(cfg))
             return 0

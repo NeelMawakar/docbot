@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
+from .graph import CodeGraph
 from .render import build_page, info_panel, link_modules
 from .report import PageRecord
 from .scanner import ROOT_MODULE, Module, scan
@@ -74,6 +75,11 @@ def plan(cfg: Config) -> list[PlanRow]:
     rows = [PlanRow(m.name, len(m.files), estimate_requests(m)) for m in modules]
     rows.append(PlanRow(OVERVIEW, 0, 1))
     return rows
+
+
+def build_graph(cfg: Config) -> CodeGraph:
+    """The code graph of every scanned file. Needs no credentials and makes no network calls."""
+    return CodeGraph.build([f for m in _scan(cfg) for f in m.files])
 
 
 def module_title(repo: str, module: str) -> str:
