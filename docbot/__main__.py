@@ -49,6 +49,20 @@ def build_config(args: argparse.Namespace) -> Config:
     return cfg
 
 
+def usage_lines(usage) -> list[str]:
+    """Markdown for the token table in the run summary."""
+    lines = [
+        f"Claude requests: {usage.requests}. Tokens used: {usage.total:,}.",
+        "",
+        "| Input | Output | Cache read | Cache write |",
+        "| ---: | ---: | ---: | ---: |",
+        f"| {usage.input_tokens:,} | {usage.output_tokens:,} "
+        f"| {usage.cache_read_tokens:,} | {usage.cache_write_tokens:,} |",
+        "",
+    ]
+    return lines
+
+
 def write_step_summary(result) -> None:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -56,6 +70,8 @@ def write_step_summary(result) -> None:
     lines = ["## Doc-Bot", ""]
     lines.append(f"Updated {len(result.written)} module page(s), skipped {len(result.skipped)}.")
     lines.append("")
+    if result.usage.requests:
+        lines.extend(usage_lines(result.usage))
     if result.failed:
         lines.append(f"Could not document {len(result.failed)} module(s):")
         lines.extend(f"- `{name}`: {reason}" for name, reason in result.failed.items())
@@ -101,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     write_step_summary(result)
     print(f"Done. Updated: {len(result.written)}, unchanged: {len(result.skipped)}")
+    if result.usage.requests:
+        print(f"Claude: {result.usage.requests} request(s), {result.usage.total:,} tokens")
     for title, url in result.urls.items():
         print(f"  {title}: {url}")
     for name, reason in result.failed.items():

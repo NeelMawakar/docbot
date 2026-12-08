@@ -28,7 +28,8 @@ def sample_repo(tmp_path: Path) -> Path:
 
 
 class FakeMessages:
-    def __init__(self, replies=None, stop_reason="end_turn"):
+    def __init__(self, replies=None, stop_reason="end_turn", usage=None):
+        self.usage = usage
         self.calls = []
         self.replies = list(replies or [])
         self.stop_reason = stop_reason
@@ -40,6 +41,7 @@ class FakeMessages:
         return SimpleNamespace(
             content=[SimpleNamespace(type="text", text=text)],
             stop_reason=self.stop_reason,
+            usage=self.usage,
         )
 
 

@@ -95,6 +95,41 @@ class ContentError(WriterError):
 
 
 @dataclass
+class Usage:
+    """Tokens reported by the API, added up over a run."""
+
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    def add(self, usage) -> None:
+        """Count one response. A response without usage figures still counts as a request."""
+        self.requests += 1
+        if usage is None:
+            return
+        self.input_tokens += _count(usage, "input_tokens")
+        self.output_tokens += _count(usage, "output_tokens")
+        self.cache_read_tokens += _count(usage, "cache_read_input_tokens")
+        self.cache_write_tokens += _count(usage, "cache_creation_input_tokens")
+
+    @property
+    def total(self) -> int:
+        return (
+            self.input_tokens
+            + self.output_tokens
+            + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
+
+def _count(usage, name: str) -> int:
+    value = getattr(usage, name, 0)
+    return value if isinstance(value, int) else 0
+
+
+@dataclass
 class ModuleDoc:
     module: str
     markdown: str
@@ -165,6 +200,7 @@ class Writer:
         self.client = client or anthropic.Anthropic(api_key=api_key, max_retries=4)
         self.model = model
         self.effort = effort
+        self.usage = Usage()
 
     def _ask(self, instructions: str, payload: str) -> str:
         kwargs = {}
@@ -194,6 +230,8 @@ class Writer:
         except anthropic.APIConnectionError as e:
             raise WriterError("Could not reach the Claude API.") from e
 
+        # Counted before any refusal or empty-answer error: those requests were still billed.
+        self.usage.add(getattr(response, "usage", None))
         if response.stop_reason == "refusal":
             raise ContentError("Claude declined to document this content.")
         text = "".join(b.text for b in response.content if b.type == "text").strip()
