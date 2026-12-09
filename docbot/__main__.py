@@ -11,6 +11,16 @@ from datetime import datetime, timezone
 
 from .config import Config, ConfigError
 from .confluence import ConfluenceError
+from .evaluate import (
+    EvaluationError,
+    compare,
+    evaluate_dir,
+    evaluate_sample,
+    format_compare,
+    format_table,
+    load_scores,
+    to_json,
+)
 from .pipeline import Result, build_graph, plan, run
 from .report import build_report, write_report
 from .writer import WriterError
@@ -40,6 +50,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--no-fact-check", action="store_true", help="Skip checking pages against the code"
+    )
+    p.add_argument(
+        "--evaluate",
+        nargs="?",
+        const="",
+        metavar="PAGES_DIR",
+        help="Score Markdown pages in PAGES_DIR against --repo-root; with no folder, document "
+        "the bundled sample repository (real Claude requests) and score that",
+    )
+    p.add_argument("--eval-json", help="With --evaluate: also write the scores to this file")
+    p.add_argument(
+        "--compare", nargs=2, metavar=("OLD", "NEW"), help="Print score changes between two "
+        "--eval-json files"
     )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
@@ -142,6 +165,20 @@ def save_report(cfg, result, started, error: str = "") -> None:
         print(f"::warning::Could not write the report to {cfg.report_path}: {e}", file=sys.stderr)
 
 
+def run_evaluate(args: argparse.Namespace) -> int:
+    cfg = build_config(args)
+    cfg.report_path = ""
+    if args.evaluate:
+        scores = evaluate_dir(cfg, args.evaluate)
+    else:
+        scores = evaluate_sample(cfg, args.markdown_dir or "docbot-eval-pages")
+    print(format_table(scores))
+    if args.eval_json:
+        with open(args.eval_json, "w", encoding="utf-8") as f:
+            f.write(to_json(scores))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(
@@ -149,6 +186,12 @@ def main(argv: list[str] | None = None) -> int:
         format="%(levelname)s %(message)s",
     )
     try:
+        if args.compare:
+            old, new = (load_scores(p) for p in args.compare)
+            print(format_compare(compare(old, new)))
+            return 0
+        if args.evaluate is not None:
+            return run_evaluate(args)
         if args.graph:
             print(json.dumps(build_graph(build_config(args)).to_dict(), indent=2))
             return 0
@@ -161,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         except (ConfluenceError, WriterError) as e:
             save_report(cfg, Result(), started, str(e))
             raise
-    except (ConfigError, ConfluenceError, WriterError) as e:
+    except (ConfigError, ConfluenceError, WriterError, EvaluationError) as e:
         print(f"::error::{e}", file=sys.stderr)
         return 1
     save_report(cfg, result, started)
