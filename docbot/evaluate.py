@@ -193,7 +193,6 @@ def format_table(scores: dict) -> str:
     return "\n".join(out)
 
 
-
 def compare(old: dict, new: dict) -> dict:
     """Score changes in percentage points. A metric missing on either side is None."""
 
@@ -237,7 +236,12 @@ def load_scores(path: str) -> dict:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise EvaluationError(f"Cannot read scores from {path}: {e}") from e
-    if not isinstance(data, dict) or "modules" not in data or "overall" not in data:
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("modules"), dict)
+        or not isinstance(data.get("overall"), dict)
+        or not {"coverage", "accuracy"} <= data["overall"].keys()
+    ):
         raise EvaluationError(f"{path} is not an evaluation result")
     if data.get("version") != SCORE_VERSION:
         raise EvaluationError(
@@ -251,11 +255,19 @@ def evaluate_dir(cfg: Config, pages_dir: str) -> dict:
 
     Page files are found by the names Markdown output gives them, from `cfg.repo_name`.
     """
+    if not Path(pages_dir).is_dir():
+        raise EvaluationError(f"Pages folder not found: {pages_dir}")
     cfg.output, cfg.markdown_dir = "markdown", str(Path(pages_dir).resolve())  # not scanned
     modules = _scan(cfg)
     if not modules:
         raise EvaluationError("No source files matched. Check the include and exclude patterns.")
-    return evaluate(modules, load_pages(pages_dir, cfg.repo_name, modules), cfg.repo_root)
+    pages = load_pages(pages_dir, cfg.repo_name, modules)
+    if not pages:
+        raise EvaluationError(
+            f"No page files for repo name '{cfg.repo_name}' found in {pages_dir}. "
+            "Check the folder and --repo-name."
+        )
+    return evaluate(modules, pages, cfg.repo_root)
 
 
 def evaluate_sample(cfg: Config, out_dir: str, writer: Writer | None = None) -> dict:

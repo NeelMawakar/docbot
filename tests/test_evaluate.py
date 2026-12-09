@@ -186,3 +186,27 @@ def test_cli_evaluate_dir_and_compare(tmp_path, capsys, sample_repo):
 def test_cli_compare_bad_file_is_an_error(tmp_path, capsys):
     assert main(["--compare", str(tmp_path / "x"), str(tmp_path / "y")]) == 1
     assert "Cannot read scores" in capsys.readouterr().err
+
+
+def test_compare_rejects_malformed_scores(tmp_path):
+    import pytest
+
+    from docbot.evaluate import EvaluationError, load_scores
+
+    f = tmp_path / "s.json"
+    f.write_text('{"version": 1, "modules": [], "overall": {}}')
+    with pytest.raises(EvaluationError):
+        load_scores(str(f))
+
+
+def test_evaluate_dir_errors_on_missing_or_empty_folder(tmp_path):
+    import pytest
+
+    from docbot.config import Config
+    from docbot.evaluate import EvaluationError, evaluate_dir
+
+    cfg = Config(repo_root="eval/sample_repo")
+    with pytest.raises(EvaluationError):
+        evaluate_dir(cfg, str(tmp_path / "nope"))
+    with pytest.raises(EvaluationError):
+        evaluate_dir(cfg, str(tmp_path))
