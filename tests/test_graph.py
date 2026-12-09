@@ -59,7 +59,7 @@ def test_null_bytes_do_not_crash():
 
 
 def test_non_python_files_are_ignored():
-    g = build({"a.js": "function f(){}", "README.md": "x"})
+    g = build({"a.go": "func f(){}", "README.md": "x"})
     assert g.files == {}
 
 

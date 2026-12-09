@@ -31,9 +31,11 @@ _SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _PATH = re.compile(r"^(?:\.{0,2}/)?(?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]{1,5}$")
 _CALL = re.compile(r"^(?:async\s+def\s+|def\s+|class\s+)?([A-Za-z_][\w.]*)\((.*)\)(\s*->.*)?$")
 _BUILTINS = set(dir(builtins))
+# Output and dependency folders: a `.js` file named there is generated, so it is not checked.
+_GENERATED = ("dist/", "build/", "out/", "node_modules/", "coverage/", ".next/")
 # Source files in these languages are not in the graph, so names defined there are unknown.
 _OTHER_CODE = {
-    ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".kt", ".rb", ".sh", ".c", ".h",
+    ".go", ".rs", ".java", ".kt", ".rb", ".sh", ".c", ".h",
     ".cc", ".cpp", ".cs", ".php", ".swift", ".scala", ".lua", ".pl",
 }
 
@@ -97,9 +99,13 @@ def _claimed_params(span: str) -> list[str] | None:
 class FactChecker:
     def __init__(self, graph: CodeGraph, repo_root: str = ".", paths: list[str] | None = None):
         """`paths` are every scanned file. If some are in languages the graph cannot read,
-        an unknown function name is not reported, because it may be defined there."""
+        an unknown function name is not reported, because it may be defined there. The same
+        goes when the graph holds code that is not Python: the Python builtins do not apply
+        and a language's own globals (`parseInt`, `fetch`) are not in the graph."""
         self.graph = graph
-        self.other_code = any(Path(p).suffix.lower() in _OTHER_CODE for p in paths or [])
+        self.other_code = any(Path(p).suffix.lower() in _OTHER_CODE for p in paths or []) or any(
+            info.language != "python" for info in graph.files.values()
+        )
         self.root = Path(repo_root)
         self.by_name: dict[str, list] = {}
         for info in graph.files.values():
@@ -131,6 +137,11 @@ class FactChecker:
         # version numbers and host names are never flagged.
         if parser_for(span) is None or self._file_exists(span):
             return None
+        rel = "/" + span.lstrip("./")
+        if span.lower().endswith(".js") and (
+            ".min." in span or any(f"/{g}" in rel for g in _GENERATED)
+        ):
+            return None  # bundles and build output are not in the scan
         return Issue(span, "this file does not exist in the repository")
 
     def _check_symbol(self, name: str, params: list[str] | None, span: str) -> Issue | None:
@@ -140,6 +151,8 @@ class FactChecker:
             classes = [s for s in self.by_name.get(owner, []) if s.kind == "class"]
             if not classes:
                 return None  # a module, a variable or a library: not decidable here
+            if any(self._language(c) != "python" for c in classes):
+                return None  # fields and inherited members are not all in the graph
             if any("(" in c.signature for c in classes) or (
                 parts[1].startswith("__") and parts[1].endswith("__")
             ):
@@ -161,11 +174,15 @@ class FactChecker:
                 return None
             return Issue(span, f"no function or class named `{owner}` exists in the code")
         if params is not None:
-            funcs = [s for s in found if s.kind != "class"]
+            funcs = [s for s in found if s.kind != "class" and self._language(s) == "python"]
             if funcs and not any(self._params_match(params, self._params_of(s)) for s in funcs):
                 actual = ", ".join(self._params_of(funcs[0]))
                 return Issue(span, f"the real parameters are ({actual})")
         return None
+
+    def _language(self, symbol) -> str:
+        info = self.graph.files.get(symbol.file)
+        return info.language if info else "python"
 
     def graph_symbols(self):
         return [s for info in self.graph.files.values() for s in info.symbols]
