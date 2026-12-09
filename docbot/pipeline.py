@@ -175,7 +175,12 @@ class _MarkdownPublisher(_DryRunPublisher):
 
 
 def _documents(
-    writer: Writer, modules: list[Module], repo: str, workers: int, cfg: Config | None = None
+    writer: Writer,
+    modules: list[Module],
+    repo: str,
+    workers: int,
+    cfg: Config | None = None,
+    universe: list[Module] | None = None,
 ) -> Iterator[tuple[Module, ModuleDoc | ContentError]]:
     """Document modules on up to `workers` threads, yielding results in module order.
 
@@ -187,8 +192,10 @@ def _documents(
 
     checker = graph = None
     if cfg is not None and cfg.fact_check and modules:
-        graph = CodeGraph.build([f for m in modules for f in m.files])
-        checker = FactChecker(graph, cfg.repo_root)
+        # Pages may mention code in modules that are not being rewritten, so check against all.
+        files = [f for m in universe or modules for f in m.files]
+        graph = CodeGraph.build(files)
+        checker = FactChecker(graph, cfg.repo_root, [f.path for f in files])
 
     def work(m: Module) -> ModuleDoc | ContentError:
         log.info("Writing %s (%d files)", m.name, len(m.files))
@@ -286,7 +293,7 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
             )
         else:
             pending.append(m)
-    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg):
+    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
         title = module_title(repo, m.name)
         prev = old.get(title) if isinstance(old.get(title), dict) else {}
         if isinstance(doc, ContentError):
@@ -430,7 +437,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         else:
             pending.append(m)
 
-    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg):
+    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
         title = module_title(repo, m.name)
         existing, state, digest = known[m.name]
         if isinstance(doc, ContentError):

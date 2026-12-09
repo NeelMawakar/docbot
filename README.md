@@ -154,6 +154,10 @@ After a module page is written, Doc-Bot reads its inline code spans (not fenced 
 
 If anything is wrong, Doc-Bot sends the page, the list of problems and the real files and signatures back to Claude once and checks the answer again. Whatever is still wrong is kept on the page under an **Unverified by Doc-Bot** note and listed as `unverified` for that page in the run report. A correction costs one extra Claude request for that module and none for pages with no mistakes.
 
+Checks run against every scanned file, not only the modules being rewritten. A class with base classes is not checked for members, since they may be inherited, and neither are dunder methods. A signature may leave out parameters, `*args` and `**kwargs`, but every name it gives must be real and in order. A function name that is unknown is not reported when the repo has source files in other languages, which may define it.
+
+A page that still carries an unverified note is recorded like any other page, so it is not retried until its code changes; use `force` to try again.
+
 It is deliberately narrow. Third-party functions, config keys, bare words, `a.b.c` chains whose first name is not a scanned class, and anything in a module that contains files other than Python are not checked, so a clean result means no *detectable* mistake, not that the page is right. Statements about behaviour are not checked at all. The correction may itself introduce mistakes the check cannot see.
 
 ## Running locally

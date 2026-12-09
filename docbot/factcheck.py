@@ -31,6 +31,21 @@ _SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _PATH = re.compile(r"^(?:\.{0,2}/)?(?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]{1,5}$")
 _CALL = re.compile(r"^(?:async\s+def\s+|def\s+|class\s+)?([A-Za-z_][\w.]*)\((.*)\)(\s*->.*)?$")
 _BUILTINS = set(dir(builtins))
+# Source files in these languages are not in the graph, so names defined there are unknown.
+_OTHER_CODE = {
+    ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".kt", ".rb", ".sh", ".c", ".h",
+    ".cc", ".cpp", ".cs", ".php", ".swift", ".scala", ".lua", ".pl",
+}
+
+
+def _balanced(text: str) -> bool:
+    depth = 0
+    for ch in text:
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth < 0:
+            return False
+    return depth == 0
 
 
 @dataclass(frozen=True)
@@ -66,7 +81,7 @@ def _param_names(args: ast.arguments) -> list[str]:
 def _claimed_params(span: str) -> list[str] | None:
     """Parameter names written in a signature-like span, or None if it is not one."""
     m = _CALL.match(span)
-    if not m:
+    if not m or not _balanced(m.group(2)):
         return None
     is_def = span.startswith(("def ", "async def "))
     args = m.group(2)
@@ -80,8 +95,11 @@ def _claimed_params(span: str) -> list[str] | None:
 
 
 class FactChecker:
-    def __init__(self, graph: CodeGraph, repo_root: str = "."):
+    def __init__(self, graph: CodeGraph, repo_root: str = ".", paths: list[str] | None = None):
+        """`paths` are every scanned file. If some are in languages the graph cannot read,
+        an unknown function name is not reported, because it may be defined there."""
         self.graph = graph
+        self.other_code = any(Path(p).suffix.lower() in _OTHER_CODE for p in paths or [])
         self.root = Path(repo_root)
         self.by_name: dict[str, list] = {}
         for info in graph.files.values():
@@ -122,6 +140,10 @@ class FactChecker:
             classes = [s for s in self.by_name.get(owner, []) if s.kind == "class"]
             if not classes:
                 return None  # a module, a variable or a library: not decidable here
+            if any("(" in c.signature for c in classes) or (
+                parts[1].startswith("__") and parts[1].endswith("__")
+            ):
+                return None  # members may be inherited, or implicit like `__init__`
             members = {
                 s.name for s in self.graph_symbols() if s.parent in {c.qualname for c in classes}
             }
@@ -130,12 +152,17 @@ class FactChecker:
             return None
         found = self.by_name.get(owner, [])
         if not found:
-            if owner in _BUILTINS or owner in self.imported or not self._has_parsed_code():
+            if (
+                owner in _BUILTINS
+                or owner in self.imported
+                or self.other_code
+                or not self._has_parsed_code()
+            ):
                 return None
             return Issue(span, f"no function or class named `{owner}` exists in the code")
         if params is not None:
             funcs = [s for s in found if s.kind != "class"]
-            if funcs and all(self._params_of(s) != params for s in funcs):
+            if funcs and not any(self._params_match(params, self._params_of(s)) for s in funcs):
                 actual = ", ".join(self._params_of(funcs[0]))
                 return Issue(span, f"the real parameters are ({actual})")
         return None
@@ -145,6 +172,13 @@ class FactChecker:
 
     def _has_parsed_code(self) -> bool:
         return any(info.symbols for info in self.graph.files.values())
+
+    @staticmethod
+    def _params_match(claimed: list[str], actual: list[str]) -> bool:
+        """Docs often leave out `*args`, `**kwargs` and optional parameters, so the claimed
+        names only have to be real parameters, in the real order."""
+        positions = [actual.index(n) if n in actual else -1 for n in claimed]
+        return -1 not in positions and positions == sorted(positions)
 
     @staticmethod
     def _params_of(symbol) -> list[str]:
@@ -161,10 +195,9 @@ class FactChecker:
             issue = None
             if _PATH.match(span) and not _CALL.match(span):
                 issue = self._check_path(span)
-            elif symbols and (m := _CALL.match(span)) and not span.startswith("class "):
-                issue = self._check_symbol(m.group(1), _claimed_params(span), span)
-            elif symbols and (m := _CALL.match(span)):
-                issue = self._check_symbol(m.group(1), None, span)
+            elif symbols and (m := _CALL.match(span)) and _balanced(m.group(2)):
+                params = None if span.startswith("class ") else _claimed_params(span)
+                issue = self._check_symbol(m.group(1), params, span)
             if issue:
                 issues.append(issue)
         return issues

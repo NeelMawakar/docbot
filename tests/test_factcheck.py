@@ -212,3 +212,54 @@ def test_cli_flag_turns_it_off(monkeypatch):
 def test_fact_check_input_parsing():
     assert Config.from_env({"INPUT_FACT_CHECK": "false"}).fact_check is False
     assert Config.from_env({}).fact_check is True
+
+
+def test_inherited_and_implicit_members_are_not_flagged():
+    g = graph(
+        {
+            "a.py": "class Base:\n    def run(self, x):\n        pass\n\n"
+            "class Child(Base):\n    pass\n\nclass Plain:\n    pass\n"
+        }
+    )
+    c = FactChecker(g)
+    assert c.check("`Child.run(x)`, `Plain.__init__()`, `Child.__init__()`") == []
+    assert [i.problem for i in c.check("`Plain.run(x)`")] == ["class `Plain` has no member `run`"]
+
+
+def test_abbreviated_signatures_pass_but_wrong_order_or_names_do_not():
+    g = graph({"a.py": "def helper(a, b=1, *args, **kw):\n    pass\n"})
+    c = FactChecker(g)
+    assert c.check("`def helper(a)`, `helper(a: int, b: int = 1)`, `def helper(a, b, *args)`") == []
+    assert len(c.check("`def helper(b, a)`")) == 1
+    assert len(c.check("`def helper(a, c)`")) == 1
+
+
+def test_chained_calls_are_not_read_as_a_call_to_the_first_name():
+    assert check("`Path(x).exists()`, `Foo(x).bar(y)`, `f(g(x))`") == [
+        "`f(g(x))`: no function or class named `f` exists in the code"
+    ]
+
+
+def test_names_that_may_live_in_other_languages_are_not_reported():
+    files = {**CODE, "b/c.js": "function foo() {}\n"}
+    g = graph(files)
+    assert FactChecker(g, paths=list(files)).check("`foo(a, b)`, `def foo(a, b)`") == []
+    assert len(FactChecker(g, paths=list(CODE)).check("`foo(a, b)`")) == 1
+
+
+def test_run_checks_against_every_module_not_only_the_rewritten_ones(tmp_path):
+    root = repo(tmp_path)
+    (root / "app").mkdir()
+    (root / "app/main.py").write_text("def main():\n    return 1\n")
+    page = "## Purpose\nCalls `scale(x)` from `lib/math.py`."
+    c = cfg(tmp_path)
+    c.dry_run, c.output = False, "markdown"
+    c.markdown_dir = str(tmp_path / "docs")
+    w = Writer("k", "m", "low", client=FakeAnthropic(replies=[page] * 3))
+    run(c, writer=w)
+    (root / "app/main.py").write_text("def main():\n    return 2\n")
+    w2 = Writer("k", "m", "low", client=FakeAnthropic(replies=[page] * 3))
+    result = run(c, writer=w2)
+    assert result.written == ["app"]
+    assert len(w2.client.beta.messages.calls) == 2  # the page and the overview, no correction
+    assert not any(p.unverified for p in result.pages)
