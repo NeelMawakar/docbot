@@ -11,11 +11,11 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 ## Deeper work
 
 - [ ] **Pull request previews.** Show which pages a pull request would change, and how, without publishing.
-- [ ] **TypeScript support.** Add TypeScript and JavaScript to the code graph.
 
 ## Done
 
 - [x] Documentation evaluation: `--evaluate` scores pages for coverage of public symbols and fact-check accuracy on a fixed sample repository, and `--compare` shows score changes between runs
+- [x] TypeScript and JavaScript in the code graph: symbols, imports with path resolution, calls, diagrams, impact hashes, and a fact check that applies only Python rules to Python
 - [x] Impact-aware updates: a page is regenerated when a module it imports changes its public interface, not only when its own files change
 - [x] Fact checking: file paths, calls and signatures on a page are checked against the code graph, corrected once, and flagged on the page if still wrong
 - [x] Architecture diagrams: the overview lists module dependencies and import cycles from the code graph, with a Mermaid diagram in Markdown output
