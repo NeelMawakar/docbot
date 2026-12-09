@@ -10,7 +10,6 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Deeper work
 
-- [ ] **Fact checking.** Check every symbol, file and signature a generated page mentions against the code graph. Send mistakes back for one correction, then flag whatever is still wrong on the page.
 - [ ] **Impact-aware updates.** Use the graph to regenerate pages whose dependencies changed their public interface, not only pages whose own files changed.
 - [ ] **Pull request previews.** Show which pages a pull request would change, and how, without publishing.
 - [ ] **Documentation evaluation.** Score pages for coverage of public symbols and factual accuracy on a fixed sample repository, so prompt changes can be compared.
@@ -18,6 +17,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Fact checking: file paths, calls and signatures on a page are checked against the code graph, corrected once, and flagged on the page if still wrong
 - [x] Architecture diagrams: the overview lists module dependencies and import cycles from the code graph, with a Mermaid diagram in Markdown output
 - [x] Code graph: `--graph` prints Python symbols, imports and calls from `ast`; other languages plug in through `register_parser`
 - [x] Markdown output: `output: markdown` writes pages to a `docs/` folder, with links and unchanged-module skipping

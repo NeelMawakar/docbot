@@ -139,6 +139,7 @@ class ModuleDoc:
     module: str
     markdown: str
     summary: str
+    unverified: list[str] = field(default_factory=list)  # mistakes left after fact checking
 
 
 def _format_files(files: list[SourceFile]) -> str:
@@ -191,6 +192,16 @@ def estimate_requests(module: Module) -> int:
     if module.total_chars <= MODULE_CHAR_BUDGET:
         return 1
     return len(_chunks(module.files, MODULE_CHAR_BUDGET)) + 1
+
+CORRECTION_INSTRUCTIONS = """\
+The documentation page below was checked against the code, and the statements listed under
+<problems> do not match it. The code is the source of truth: <facts> lists the real files,
+functions, classes and signatures.
+
+Rewrite the full page with those statements fixed. Change only what is needed: keep every
+section, heading and everything else as it is. If a flagged statement cannot be fixed from
+<facts>, remove it. Reply with the page only.
+"""
 
 
 def extract_summary(md: str, limit: int = 600) -> str:
@@ -267,6 +278,14 @@ class Writer:
                 "\n\n".join(f"<notes part=\"{i}\">\n{n}\n</notes>" for i, n in enumerate(notes, 1)),
             )
         return ModuleDoc(module.name, md, extract_summary(md))
+
+    def correct(self, markdown: str, problems: list[str], facts: str) -> str:
+        """Ask for the page again with the listed mistakes fixed. One request, no retries."""
+        payload = (
+            "<problems>\n" + "\n".join(f"- {p}" for p in problems) + "\n</problems>\n\n"
+            f"<facts>\n{facts}\n</facts>\n\n<page>\n{markdown}\n</page>"
+        )
+        return self._ask(CORRECTION_INSTRUCTIONS, payload)
 
     def document_overview(
         self, repo: str, summaries: dict[str, str], top_level: list[SourceFile]

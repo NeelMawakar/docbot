@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,6 +20,7 @@ class PageRecord:
     files: int
     url: str = ""
     summary: str = ""
+    unverified: list[str] = field(default_factory=list)  # mistakes the fact check left on the page
 
 
 def _iso(moment: datetime) -> str:

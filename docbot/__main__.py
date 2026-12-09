@@ -38,6 +38,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Print the code graph (symbols, imports, calls) as JSON, without credentials",
     )
+    p.add_argument(
+        "--no-fact-check", action="store_true", help="Skip checking pages against the code"
+    )
     p.add_argument("--force", action="store_true", help="Regenerate every page")
     p.add_argument("--out-dir", help="Folder for --dry-run output")
     p.add_argument("--output", help="confluence (default) or markdown")
@@ -59,6 +62,7 @@ def build_config(args: argparse.Namespace) -> Config:
             setattr(cfg, name, value)
     cfg.dry_run = cfg.dry_run or args.dry_run
     cfg.force = cfg.force or args.force
+    cfg.fact_check = cfg.fact_check and not args.no_fact_check
     cfg.plan = args.plan
     if args.report is not None:
         cfg.report_path = args.report
