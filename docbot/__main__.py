@@ -98,6 +98,14 @@ def write_step_summary(result) -> None:
         lines.append(f"Could not document {len(result.failed)} module(s):")
         lines.extend(f"- `{name}`: {reason}" for name, reason in result.failed.items())
         lines.append("")
+    if result.impacted:
+        lines.append(
+            f"Regenerated {len(result.impacted)} module(s) only because a dependency changed "
+            "its public interface:"
+        )
+        for name, changed in result.impacted.items():
+            lines.append(f"- `{name}`: " + ", ".join(f"`{d}`" for d in changed))
+        lines.append("")
     if result.stale:
         lines.append(f"Labelled {len(result.stale)} page(s) outdated (their code is gone):")
         lines.extend(f"- {title}" for title in result.stale)
