@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 import pathspec
 
 ROOT_MODULE = "(root)"
+MAX_TRACKED_FILES = 200
 
 
 @dataclass
@@ -37,6 +38,20 @@ class Module:
             h.update(f.text.encode("utf-8", errors="replace"))
             h.update(b"\0")
         return h.hexdigest()
+
+    def file_hashes(self) -> dict[str, str]:
+        """Path -> short hash of each file's text, kept with a page so a preview can name changes.
+
+        Hashes are cut to 16 characters, and a module with more than MAX_TRACKED_FILES files
+        records none, so the saved state stays far below Confluence's property size limit.
+        A preview then falls back to saying the code changed without naming files.
+        """
+        if len(self.files) > MAX_TRACKED_FILES:
+            return {}
+        return {
+            f.path: hashlib.sha256(f.text.encode("utf-8", errors="replace")).hexdigest()[:16]
+            for f in self.files
+        }
 
 
 def list_files(root: Path) -> list[str]:

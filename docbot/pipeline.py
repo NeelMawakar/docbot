@@ -170,9 +170,10 @@ def overview_hash(modules: list[Module], salt: str) -> str:
 class _DryRunPublisher:
     """Writes pages to a local folder instead of Confluence."""
 
-    def __init__(self, out_dir: str):
+    def __init__(self, out_dir: str, create: bool = True):
         self.out = Path(out_dir)
-        self.out.mkdir(parents=True, exist_ok=True)
+        if create:
+            self.out.mkdir(parents=True, exist_ok=True)
         self._claimed: dict[str, str] = {}  # file stem -> title that owns it
 
     def _stem(self, title: str) -> str:
@@ -347,7 +348,12 @@ def _run_markdown(
             continue
         path = pub.save_page(title, doc.markdown)
         files[title] = path
-        new[title] = {"hash": m.content_hash(salt), "summary": doc.summary, "deps": deps[m.name]}
+        new[title] = {
+            "hash": m.content_hash(salt),
+            "summary": doc.summary,
+            "deps": deps[m.name],
+            "files": m.file_hashes(),
+        }
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.pages.append(
@@ -502,7 +508,15 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             page = conf.update_page(existing, body, message)
         else:
             page = conf.create_page(space_id, overview.id, title, body)
-        conf.set_state(page.id, {"hash": digest, "summary": doc.summary, "deps": deps[m.name]})
+        conf.set_state(
+            page.id,
+            {
+                "hash": digest,
+                "summary": doc.summary,
+                "deps": deps[m.name],
+                "files": m.file_hashes(),
+            },
+        )
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.urls[title] = page.url
