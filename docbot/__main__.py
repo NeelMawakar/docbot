@@ -22,6 +22,7 @@ from .evaluate import (
     to_json,
 )
 from .pipeline import Result, build_graph, plan, run
+from .preview import format_preview, preview, write_preview
 from .report import build_report, write_report
 from .writer import WriterError
 
@@ -43,6 +44,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="List modules and estimated Claude requests, without calling Claude or Confluence",
     )
+    p.add_argument(
+        "--preview",
+        action="store_true",
+        help="Show which pages a run would create or update and why, without calling Claude "
+        "or publishing",
+    )
+    p.add_argument("--preview-path", help="With --preview: also write the Markdown here")
     p.add_argument(
         "--graph",
         action="store_true",
@@ -77,7 +85,7 @@ def build_config(args: argparse.Namespace) -> Config:
     cfg = Config.from_env()
     names = (
         "repo_root", "repo_name", "model", "effort", "module_depth", "concurrency",
-        "out_dir", "output", "markdown_dir",
+        "out_dir", "output", "markdown_dir", "preview_path",
     )
     for name in names:
         value = getattr(args, name)
@@ -87,6 +95,7 @@ def build_config(args: argparse.Namespace) -> Config:
     cfg.force = cfg.force or args.force
     cfg.fact_check = cfg.fact_check and not args.no_fact_check
     cfg.plan = args.plan
+    cfg.preview = cfg.preview or args.preview
     if args.report is not None:
         cfg.report_path = args.report
     if not cfg.repo_name:
@@ -165,6 +174,20 @@ def save_report(cfg, result, started, error: str = "") -> None:
         print(f"::warning::Could not write the report to {cfg.report_path}: {e}", file=sys.stderr)
 
 
+def run_preview(cfg: Config) -> int:
+    text = format_preview(preview(cfg), cfg)
+    print(text, end="")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(text)
+    if cfg.preview_path:
+        try:
+            write_preview(cfg.preview_path, text)
+        except OSError as e:
+            print(f"::warning::Could not write {cfg.preview_path}: {e}", file=sys.stderr)
+    return 0
+
+
 def run_evaluate(args: argparse.Namespace) -> int:
     cfg = build_config(args)
     cfg.report_path = ""
@@ -195,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.graph:
             print(json.dumps(build_graph(build_config(args)).to_dict(), indent=2))
             return 0
-        if (cfg := build_config(args)).plan:
+        if (cfg := build_config(args)).preview:
+            return run_preview(cfg)
+        if cfg.plan:
             print_plan(plan(cfg))
             return 0
         started = datetime.now(timezone.utc)

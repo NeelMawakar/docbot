@@ -38,6 +38,13 @@ class Module:
             h.update(b"\0")
         return h.hexdigest()
 
+    def file_hashes(self) -> dict[str, str]:
+        """Path -> hash of each file's text, kept with a page so a preview can name what changed."""
+        return {
+            f.path: hashlib.sha256(f.text.encode("utf-8", errors="replace")).hexdigest()
+            for f in self.files
+        }
+
 
 def list_files(root: Path) -> list[str]:
     """Tracked files from git, or every file under root when it isn't a git checkout."""

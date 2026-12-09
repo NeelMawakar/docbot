@@ -1,0 +1,27 @@
+# Shows what a pull request would change in your documentation, without calling Claude
+# or publishing. Copy to .github/workflows/docs-preview.yml.
+# Needs the Confluence secrets and variable used by consumer-workflow.yml, but not the
+# Anthropic key. Secrets are not available to pull requests from forks, so the job is skipped there.
+# The result appears in the job summary and as the docbot-preview build artifact.
+name: Docs preview
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: NeelMawakar/docbot@v1
+        with:
+          preview: "true"
+          confluence-base-url: ${{ secrets.CONFLUENCE_BASE_URL }}
+          confluence-email: ${{ secrets.CONFLUENCE_EMAIL }}
+          confluence-api-token: ${{ secrets.CONFLUENCE_API_TOKEN }}
+          confluence-space-key: ${{ vars.CONFLUENCE_SPACE_KEY }}

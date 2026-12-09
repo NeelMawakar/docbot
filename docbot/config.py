@@ -87,6 +87,8 @@ class Config:
     force: bool = False
     fact_check: bool = True  # check pages against the code graph and correct mistakes
     plan: bool = False
+    preview: bool = False  # report what a run would change, without Claude or publishing
+    preview_path: str = "docbot-preview.md"
     out_dir: str = "docbot-out"
     output: str = "confluence"  # where pages go: confluence or markdown
     markdown_dir: str = "docs"
@@ -121,6 +123,8 @@ class Config:
             fact_check=_truthy(get("fact-check", "true")),
             output=get("output", cls.output).lower() or cls.output,
             markdown_dir=get("markdown-dir", cls.markdown_dir) or cls.markdown_dir,
+            preview=_truthy(get("preview", "false")),
+            preview_path=env.get("INPUT_PREVIEW_PATH", cls.preview_path).strip(),
             report_path=env.get("INPUT_REPORT_PATH", cls.report_path).strip(),
         )
         if inc := get("include"):
@@ -131,13 +135,15 @@ class Config:
 
     @property
     def publishes_to_confluence(self) -> bool:
+        if self.preview:
+            return self.output == "confluence"  # a preview reads the same site, ignoring dry-run
         return self.output == "confluence" and not self.dry_run and not self.plan
 
     def validate(self) -> None:
         missing = []
         if not self.repo_name:
             missing.append("repo-name")
-        if not self.anthropic_api_key and not self.plan:
+        if not self.anthropic_api_key and not (self.plan or self.preview):
             missing.append("anthropic-api-key")
         self.output = self.output.strip().lower()
         if self.output not in OUTPUTS:

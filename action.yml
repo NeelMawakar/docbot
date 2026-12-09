@@ -7,8 +7,8 @@ branding:
 
 inputs:
   anthropic-api-key:
-    description: Anthropic API key.
-    required: true
+    description: Anthropic API key. Not needed when preview is true.
+    required: false
   confluence-base-url:
     description: Your Confluence Cloud site, for example https://your-site.atlassian.net
     required: false
@@ -77,6 +77,14 @@ inputs:
     description: Folder for Markdown pages when output is markdown, relative to the repository.
     required: false
     default: docs
+  preview:
+    description: Show which pages a run would create or update, and why, without calling Claude or publishing. Reads Confluence (or the Markdown folder) only. Needs no Anthropic key.
+    required: false
+    default: "false"
+  preview-path:
+    description: Where to write the preview Markdown when preview is true.
+    required: false
+    default: docbot-preview.md
   report-path:
     description: Where to write the JSON run report that the dashboard in frontend/ reads. Empty turns it off.
     required: false
@@ -115,6 +123,8 @@ runs:
         INPUT_FACT_CHECK: ${{ inputs.fact-check }}
         INPUT_OUTPUT: ${{ inputs.output }}
         INPUT_MARKDOWN_DIR: ${{ inputs.markdown-dir }}
+        INPUT_PREVIEW: ${{ inputs.preview }}
+        INPUT_PREVIEW_PATH: ${{ inputs.preview-path }}
         INPUT_REPORT_PATH: ${{ inputs.report-path }}
       run: python -m docbot --repo-root "${{ github.workspace }}"
 
@@ -124,6 +134,14 @@ runs:
       with:
         name: docbot-pages
         path: docbot-out/
+
+    - name: Upload preview
+      if: inputs.preview == 'true' && inputs.preview-path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: docbot-preview
+        path: ${{ inputs.preview-path }}
+        if-no-files-found: ignore
 
     - name: Upload run report
       if: always() && inputs.report-path != ''
