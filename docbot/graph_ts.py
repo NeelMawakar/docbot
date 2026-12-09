@@ -23,37 +23,185 @@ _JS = (".js", ".jsx", ".mjs", ".cjs")
 _MAX_SIGNATURE = 300
 
 _KEYWORDS_BEFORE_REGEX = {
-    "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case",
-    "do", "else", "yield", "await",
+    "return",
+    "typeof",
+    "instanceof",
+    "in",
+    "of",
+    "new",
+    "delete",
+    "void",
+    "throw",
+    "case",
+    "do",
+    "else",
+    "yield",
+    "await",
 }
 _NO_CALL = {
-    "if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "void",
-    "delete", "in", "of", "new", "throw", "case", "do", "else", "super", "with", "yield",
-    "instanceof", "class", "extends", "async", "import",
+    "if",
+    "for",
+    "while",
+    "switch",
+    "catch",
+    "function",
+    "return",
+    "typeof",
+    "await",
+    "void",
+    "delete",
+    "in",
+    "of",
+    "new",
+    "throw",
+    "case",
+    "do",
+    "else",
+    "super",
+    "with",
+    "yield",
+    "instanceof",
+    "class",
+    "extends",
+    "async",
+    "import",
 }
 # Tokens after which a new line continues the same statement, and tokens that continue one
 # when they start a line. Used where automatic semicolon insertion decides where a
 # declaration ends.
 _CONT_PREV = {
-    "=", ",", ":", "?", ".", "?.", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "<", ">",
-    "=>", "&&", "||", "??", "extends", "keyof", "typeof", "in", "of", "instanceof", "as",
-    "satisfies", "new", "await", "implements", "is", "asserts", "infer", "(", "[", "{",
+    "=",
+    ",",
+    ":",
+    "?",
+    ".",
+    "?.",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "&",
+    "|",
+    "^",
+    "!",
+    "~",
+    "<",
+    ">",
+    "=>",
+    "&&",
+    "||",
+    "??",
+    "extends",
+    "keyof",
+    "typeof",
+    "in",
+    "of",
+    "instanceof",
+    "as",
+    "satisfies",
+    "new",
+    "await",
+    "implements",
+    "is",
+    "asserts",
+    "infer",
+    "(",
+    "[",
+    "{",
 }
 _CONT_NEXT = {
-    ".", "?.", "(", "[", "+", "-", "*", "/", "%", "&", "|", "^", "<", ">", "=", "?", ":",
-    "&&", "||", "??", ",", "=>", "as", "satisfies", "instanceof", "in", "extends", "implements",
+    ".",
+    "?.",
+    "(",
+    "[",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "&",
+    "|",
+    "^",
+    "<",
+    ">",
+    "=",
+    "?",
+    ":",
+    "&&",
+    "||",
+    "??",
+    ",",
+    "=>",
+    "as",
+    "satisfies",
+    "instanceof",
+    "in",
+    "extends",
+    "implements",
 }
 _NOT_STATEMENT_START = {
-    "=", "(", ",", ":", "?", "=>", "||", "&&", "??", "[", "+", "-", "*", "/", "!", "return",
-    "typeof", "await", "yield", "new", "in", "of", ".", "?.", "...", "<", ">", "|", "&",
+    "=",
+    "(",
+    ",",
+    ":",
+    "?",
+    "=>",
+    "||",
+    "&&",
+    "??",
+    "[",
+    "+",
+    "-",
+    "*",
+    "/",
+    "!",
+    "return",
+    "typeof",
+    "await",
+    "yield",
+    "new",
+    "in",
+    "of",
+    ".",
+    "?.",
+    "...",
+    "<",
+    ">",
+    "|",
+    "&",
 }
 _DECL_WORDS = {
-    "export", "import", "function", "class", "interface", "type", "enum", "const", "let",
-    "var", "declare", "abstract", "async", "module", "exports", "namespace",
+    "export",
+    "import",
+    "function",
+    "class",
+    "interface",
+    "type",
+    "enum",
+    "const",
+    "let",
+    "var",
+    "declare",
+    "abstract",
+    "async",
+    "module",
+    "exports",
+    "namespace",
 }
 _MEMBER_MODS = {
-    "public", "private", "protected", "static", "readonly", "abstract", "override", "async",
-    "get", "set", "declare", "accessor",
+    "public",
+    "private",
+    "protected",
+    "static",
+    "readonly",
+    "abstract",
+    "override",
+    "async",
+    "get",
+    "set",
+    "declare",
+    "accessor",
 }
 _TYPE_OPS = {":", "|", "&", "=>", "<", ",", "extends", "keyof", "?", "(", "[", "is", "asserts"}
 _OPEN = {"(": ")", "[": "]", "{": "}"}
@@ -185,7 +333,7 @@ def _tokenize(text: str) -> tuple[list[_Tok], list[int]]:
             line += 1
             nl = True
             i += 1
-        elif c.isspace():
+        elif c.isspace() or c == "\ufeff":
             i += 1
         elif text.startswith("//", i):
             k = text.find("\n", i)
@@ -533,8 +681,10 @@ class _Scanner:
             if j >= self.n:
                 return j
         exported = default = False
-        while j < self.n and t[j].kind == "id" and t[j].text in (
-            "export", "default", "declare", "abstract", "async"
+        while (
+            j < self.n
+            and t[j].kind == "id"
+            and t[j].text in ("export", "default", "declare", "abstract", "async")
         ):
             word = t[j].text
             if word == "async" and not (self.tx(j + 1) == "function" and not t[j + 1].nl):
@@ -576,16 +726,19 @@ class _Scanner:
                 return self.type_like(j, "interface", exported)
             if word == "enum" or (word == "const" and self.tx(j + 1) == "enum"):
                 return self.type_like(j + (word == "const"), "enum", exported)
-            if word == "type" and t[j + 1 : j + 2] and t[j + 1].kind == "id" and (
-                self.tx(j + 2) in ("=", "<")
+            if (
+                word == "type"
+                and t[j + 1 : j + 2]
+                and t[j + 1].kind == "id"
+                and (self.tx(j + 2) in ("=", "<"))
             ):
                 return self.type_like(j, "type", exported)
             if word in ("const", "let", "var") and not default:
                 return self.var_decl(j, exported)
             if word in ("module", "exports") and j == i:
                 return self.commonjs(j)
-            if default and exported:
-                return self.default_expression(j)
+        if default and exported:
+            return self.default_expression(j)
         if j > i:
             return j
         return None
@@ -676,9 +829,7 @@ class _Scanner:
         end = self.match[k]
         after = end + 1
         if self.tx(after) == "from" and after + 1 < self.n and self.t[after + 1].kind == "str":
-            self.info.imports.append(
-                Import(_unquote(self.t[after + 1].text), [], self.t[k].line)
-            )
+            self.info.imports.append(Import(_unquote(self.t[after + 1].text), [], self.t[k].line))
             return self.skip_attributes(after + 2)
         m = k + 1
         while m < end:
@@ -702,14 +853,17 @@ class _Scanner:
     def default_expression(self, j: int) -> int:
         """`export default <expression>`: a name, or an anonymous function."""
         t = self.t
-        if t[j].kind == "id" and t[j].text not in ("async", "new") and (
-            j + 1 >= self.n or self.tx(j + 1) in (";", "}") or t[j + 1].nl
+        if (
+            t[j].kind == "id"
+            and t[j].text not in ("async", "new")
+            and (j + 1 >= self.n or self.tx(j + 1) in (";", "}") or t[j + 1].nl)
         ):
             self.exported_names.add(t[j].text)
             self.info.default_export = t[j].text
             return j + 1
         end = self.skip_expression(j)
         if self.function_like(j, end, "default", "", True, t[j].line):
+            self.info.default_export = "default"
             return end
         return j
 
@@ -727,25 +881,34 @@ class _Scanner:
                 end = self.match[q]
                 m = q + 1
                 while m < end:
-                    if t[m].kind == "id" and self.tx(m - 1) in ("{", ",") and (
-                        self.tx(m + 1) in (",", "}", ":", "(")
+                    if (
+                        t[m].kind == "id"
+                        and self.tx(m - 1) in ("{", ",")
+                        and (self.tx(m + 1) in (",", "}", ":", "("))
                     ):
                         self.exported_names.add(t[m].text)
-                        if self.tx(m + 1) == ":" and t[m + 2].kind == "id" and (
-                            self.tx(m + 3) in (",", "}")
+                        if (
+                            self.tx(m + 1) == ":"
+                            and t[m + 2].kind == "id"
+                            and (self.tx(m + 3) in (",", "}"))
                         ):
                             self.exported_names.add(t[m + 2].text)
                     if t[m].text in _OPEN:
                         m = self.match[m]
                     m += 1
-            elif q < self.n and t[q].kind == "id" and (
-                q + 1 >= self.n or self.tx(q + 1) in (";", "}") or t[q + 1].nl
+            elif (
+                q < self.n
+                and t[q].kind == "id"
+                and (q + 1 >= self.n or self.tx(q + 1) in (";", "}") or t[q + 1].nl)
             ):
                 self.exported_names.add(t[q].text)
                 self.info.default_export = t[q].text
             return q
-        if self.tx(k + 1) == "." and k + 3 < self.n and t[k + 2].kind == "id" and (
-            self.tx(k + 3) == "="
+        if (
+            self.tx(k + 1) == "."
+            and k + 3 < self.n
+            and t[k + 2].kind == "id"
+            and (self.tx(k + 3) == "=")
         ):
             name, q = t[k + 2].text, k + 4
             end = self.skip_expression(q)
@@ -892,8 +1055,10 @@ class _Scanner:
                 k = self.skip_angle(k) if self.tx(k) == "<" else k + 1
             end = self.group_end(k) if self.tx(k) == "{" else k
         first = j
-        while first > 0 and t[first - 1].text in ("const", "declare", "abstract") and (
-            t[first - 1].text == "const" or kind != "enum"
+        while (
+            first > 0
+            and t[first - 1].text in ("const", "declare", "abstract")
+            and (t[first - 1].text == "const" or kind != "enum")
         ):
             first -= 1
         self.add_symbol(kind, t[name_at].text, t[j].line, self.slice(first, end), exported)
@@ -921,9 +1086,7 @@ class _Scanner:
         if k >= self.n:
             return k
         first = j - 1 if j > 0 and t[j - 1].text == "abstract" else j
-        sym = self.add_symbol(
-            "class", name, t[j].line, self.slice(first, k), exported
-        )
+        sym = self.add_symbol("class", name, t[j].line, self.slice(first, k), exported)
         if default:
             self.info.default_export = name
         end = self.group_end(k)
@@ -982,9 +1145,7 @@ class _Scanner:
                 body, end = self.find_body(self.match[params] + 1)
                 sig = prefix + self.slice(name_at, body if body >= 0 else end)
                 kind = "async_method" if "async" in mods else "method"
-                sym = self.add_symbol(
-                    kind, name, t[name_at].line, sig, parent=cls, member_ok=ok
-                )
+                sym = self.add_symbol(kind, name, t[name_at].line, sig, parent=cls, member_ok=ok)
                 self.scan_range(params, self.match[params], sym.id)
                 if body >= 0:
                     self.scan_range(body, end, sym.id)
@@ -1044,8 +1205,12 @@ class _Scanner:
             body, bend = self.find_body(self.match[k] + 1)
             sig = prefix + name + self.slice(k, body if body >= 0 else bend)
             sym = self.add_symbol(
-                "async_method" if is_async else "method", name, t[name_at].line, sig,
-                parent=cls, member_ok=ok,
+                "async_method" if is_async else "method",
+                name,
+                t[name_at].line,
+                sig,
+                parent=cls,
+                member_ok=ok,
             )
             if body >= 0:
                 self.scan_range(body, bend, sym.id)
@@ -1061,8 +1226,12 @@ class _Scanner:
                 params_at = q
             sig = prefix + name + self.slice(params_at, arrow)
         sym = self.add_symbol(
-            "async_method" if is_async else "method", name, t[name_at].line, sig,
-            parent=cls, member_ok=ok,
+            "async_method" if is_async else "method",
+            name,
+            t[name_at].line,
+            sig,
+            parent=cls,
+            member_ok=ok,
         )
         self.scan_range(arrow + 1, end, sym.id)
         return True
