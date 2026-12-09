@@ -56,6 +56,7 @@ def build_report(
         "skipped": len(result.skipped),
         "failed": dict(result.failed),
         "stale": list(result.stale),
+        "impacted": {k: list(v) for k, v in result.impacted.items()},
         "usage": {
             "requests": u.requests,
             "input_tokens": u.input_tokens,

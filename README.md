@@ -88,6 +88,12 @@ This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows
 
 Each module page stores a hash of its files in a Confluence page property named `docbot-state`. On the next run, Doc-Bot skips any module whose hash still matches, so a push that touches one folder costs one module request and one overview request. Changing `model` or `effort`, or upgrading to a Doc-Bot release with new prompts, regenerates every page.
 
+### Changes in a dependency
+
+A page also depends on the modules its code imports. Doc-Bot stores, next to each page's hash, a hash of the public interface (names and signatures of public functions, classes and methods, from the code graph) of every other module it imports from. When one of those interfaces changes, the page is regenerated even though its own files did not, and the run summary and report list it under `impacted` with the modules that changed. A change to a function body, or to an underscore-prefixed name, does not count.
+
+Limits: only direct imports between scanned Python files are followed, so a name re-exported through `__init__.py` or `import *` is not tracked, and other languages have no dependencies yet. Pages written by an earlier version have no record, so they are kept as they are and given one on the next run. A module whose regeneration fails keeps its old record, so the next run tries it again.
+
 ## Deleted and renamed modules
 
 When a module is deleted or renamed, its old page stays in Confluence. Doc-Bot adds the label `docbot-outdated` to it and lists it in the run summary. It never deletes a page. It only looks at direct children of the overview page whose title starts with `<repo> / ` and which carry a `docbot-state` property, so hand-written pages are never touched. If the module comes back, the label is removed. The step needs the token's account to be able to add labels, and a failure there is logged without failing the run.

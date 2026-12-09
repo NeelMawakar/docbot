@@ -36,6 +36,7 @@ class Result:
     stale: list[str] = field(default_factory=list)  # titles newly labelled outdated
     usage: Usage = field(default_factory=Usage)  # tokens used by Claude during this run
     pages: list[PageRecord] = field(default_factory=list)  # one per module, for the report
+    impacted: dict[str, list[str]] = field(default_factory=dict)  # module -> changed dependencies
 
 
 @dataclass
@@ -95,6 +96,41 @@ def _overview_markdown(
         graph, lambda path: module_name(path, cfg.module_depth), mermaid=mermaid
     )
     return f"{md.rstrip()}\n\n{section}" if section else md
+
+
+def module_dependencies(modules: list[Module], depth: int) -> dict[str, dict[str, str]]:
+    """For each module, the modules it imports from and a hash of each one's public interface.
+
+    The hash covers public names and signatures only (`CodeGraph.interface_hash`), so a page
+    is regenerated when something it depends on changes shape, not when a body changes.
+    Only direct imports between scanned files count, and only languages the graph
+    understands; a module with no such imports maps to an empty dict.
+    """
+    graph = CodeGraph.build([f for m in modules for f in m.files])
+    owner = {f.path: module_name(f.path, depth) for m in modules for f in m.files}
+    interface: dict[str, hashlib._Hash] = {}
+    for path in sorted(owner):
+        interface.setdefault(owner[path], hashlib.sha256()).update(
+            f"{path}={graph.interface_hash(path)}\n".encode()
+        )
+    deps: dict[str, dict[str, str]] = {m.name: {} for m in modules}
+    for path, targets in graph.file_dependencies().items():
+        for target in targets:
+            if owner[target] != owner[path]:
+                deps[owner[path]][owner[target]] = interface[owner[target]].hexdigest()
+    return deps
+
+
+def changed_dependencies(state: dict, deps: dict[str, str]) -> list[str]:
+    """Dependencies whose interface differs from the one a page was written against.
+
+    A page saved before this was tracked has no record, so it counts as current and is
+    given one on this run rather than regenerated.
+    """
+    if "deps" not in state or not isinstance(state["deps"], dict):
+        return []
+    old = state["deps"]
+    return sorted(name for name in old.keys() | deps.keys() if old.get(name) != deps.get(name))
 
 
 def module_title(repo: str, module: str) -> str:
@@ -258,7 +294,9 @@ def _load_state(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str, result: Result):
+def _run_markdown(
+    cfg: Config, writer: Writer, modules: list[Module], salt: str, result: Result, deps: dict
+):
     """Publish to a folder of Markdown files. Unchanged modules are skipped using a state file."""
     repo = cfg.repo_name
     pub = _MarkdownPublisher(str(markdown_root(cfg)))
@@ -282,8 +320,9 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
         prev = old.get(title) if isinstance(old.get(title), dict) else {}
         stem_file = pub.out / (pub._stem(title) + ".md")
         files[title] = str(stem_file)
-        if not cfg.force and prev.get("hash") == digest and stem_file.exists():
-            new[title] = prev
+        moved = changed_dependencies(prev, deps[m.name])
+        if not cfg.force and prev.get("hash") == digest and stem_file.exists() and not moved:
+            new[title] = {**prev, "deps": deps[m.name]}
             summaries[m.name] = prev.get("summary", "")
             result.skipped.append(m.name)
             result.pages.append(
@@ -292,6 +331,8 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
                 )
             )
         else:
+            if moved and prev.get("hash") == digest:
+                result.impacted[m.name] = moved
             pending.append(m)
     for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
         title = module_title(repo, m.name)
@@ -306,7 +347,7 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
             continue
         path = pub.save_page(title, doc.markdown)
         files[title] = path
-        new[title] = {"hash": m.content_hash(salt), "summary": doc.summary}
+        new[title] = {"hash": m.content_hash(salt), "summary": doc.summary, "deps": deps[m.name]}
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.pages.append(
@@ -351,11 +392,12 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
 
     writer = writer or Writer(cfg.anthropic_api_key, cfg.model, cfg.effort)
     result.usage = writer.usage
+    deps = module_dependencies(modules, cfg.module_depth)
     repo = cfg.repo_name
     overview_title = repo
 
     if cfg.output == "markdown" and not cfg.dry_run:
-        return _run_markdown(cfg, writer, modules, salt, result)
+        return _run_markdown(cfg, writer, modules, salt, result, deps)
 
     if cfg.dry_run:
         dry = _DryRunPublisher(cfg.out_dir)
@@ -424,7 +466,10 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             state = {k: v for k, v in state.items() if k != "stale"}
             conf.set_state(existing.id, state)
         known[m.name] = (existing, state, digest)
-        if existing and not cfg.force and state.get("hash") == digest:
+        moved = changed_dependencies(state, deps[m.name])
+        if existing and not cfg.force and state.get("hash") == digest and not moved:
+            if "deps" not in state:
+                conf.set_state(existing.id, {**state, "deps": deps[m.name]})
             log.info("Unchanged: %s", m.name)
             summaries[m.name] = state.get("summary", "")
             result.skipped.append(m.name)
@@ -435,6 +480,9 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
                 )
             )
         else:
+            if existing and moved and state.get("hash") == digest:
+                log.info("Regenerating %s: %s changed its interface", m.name, ", ".join(moved))
+                result.impacted[m.name] = moved
             pending.append(m)
 
     for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
@@ -454,7 +502,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             page = conf.update_page(existing, body, message)
         else:
             page = conf.create_page(space_id, overview.id, title, body)
-        conf.set_state(page.id, {"hash": digest, "summary": doc.summary})
+        conf.set_state(page.id, {"hash": digest, "summary": doc.summary, "deps": deps[m.name]})
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.urls[title] = page.url
