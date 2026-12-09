@@ -92,7 +92,7 @@ Each module page stores a hash of its files in a Confluence page property named 
 
 A page also depends on the modules its code imports. Doc-Bot stores, next to each page's hash, a hash of the public interface (names and signatures of public functions, classes and methods, from the code graph) of every other module it imports from. When one of those interfaces changes, the page is regenerated even though its own files did not, and the run summary and report list it under `impacted` with the modules that changed. A change to a function body, or to an underscore-prefixed name, does not count.
 
-Limits: only direct imports between scanned Python files are followed, so a name re-exported through `__init__.py` or `import *` is not tracked, and other languages have no dependencies yet. Pages written by an earlier version have no record, so they are kept as they are and given one on the next run. A module whose regeneration fails keeps its old record, so the next run tries it again.
+Limits: only direct imports between scanned Python, TypeScript and JavaScript files are followed, so a name re-exported through `__init__.py`, `import *` or `export *` is not tracked, and other languages have no dependencies yet. Pages written by an earlier version have no record, so they are kept as they are and given one on the next run. A module whose regeneration fails keeps its old record, so the next run tries it again.
 
 ## Deleted and renamed modules
 
@@ -142,19 +142,23 @@ The dashboard in `frontend/` reads these files. Serve the folder (`python -m htt
 
 ### Dependency diagram
 
-For Python code, the overview page ends with a **Module dependencies** section built from the code graph, not by the model: a table of which modules import from which, a list of import cycles (between modules, and between files, each shown as one concrete loop such as `a → b → a`), or "No import cycles found." With `output: markdown` it also has a Mermaid diagram, which GitHub renders; Confluence has no built-in Mermaid support, so Confluence pages and `--dry-run` output get the table and cycle list only. The diagram is left out above 60 dependencies, and cycle lists stop at 10 with a count of the rest. The section is left out when no module imports another and there are no file cycles (for example a repo with no Python). Only imports between scanned Python files count, so third-party and standard-library imports never appear.
+For Python, TypeScript and JavaScript code, the overview page ends with a **Module dependencies** section built from the code graph, not by the model: a table of which modules import from which, a list of import cycles (between modules, and between files, each shown as one concrete loop such as `a → b → a`), or "No import cycles found." With `output: markdown` it also has a Mermaid diagram, which GitHub renders; Confluence has no built-in Mermaid support, so Confluence pages and `--dry-run` output get the table and cycle list only. The diagram is left out above 60 dependencies, and cycle lists stop at 10 with a count of the rest. The section is left out when no module imports another and there are no file cycles (for example a repo with no Python, TypeScript or JavaScript). Only imports between scanned files of those languages count, so third-party and standard-library imports never appear.
 
 ### Code graph
 
-`python -m docbot --graph` prints a JSON graph of the Python files that would be documented (the same include and exclude rules apply). It lists each file's functions, classes and methods with their signatures and whether they are public (not underscore-prefixed, or named in `__all__`), each file's imports and which scanned file each one points to, and each call with the symbol it resolves to. It needs no API key and makes no network calls.
+`python -m docbot --graph` prints a JSON graph of the Python, TypeScript and JavaScript files that would be documented (the same include and exclude rules apply). It lists each file's functions, classes and methods with their signatures and whether they are public (not underscore-prefixed, or named in `__all__`), each file's imports and which scanned file each one points to, and each call with the symbol it resolves to. It needs no API key and makes no network calls.
 
 Resolution is static and best effort. A call on a value of unknown type, an import of a package outside the scan, or a module name that matches two files is left unresolved rather than guessed. A file inside the repo is never taken for a standard-library module unless it is imported by its full path from the repo root. A parameter that has the same name as a function is still read as that function, and names re-exported through `__init__.py` or `import *` are not followed. A file that does not parse is listed with an `error` and no symbols. Files in other languages are not in the graph yet; `docbot/graph.py` has a `LanguageParser` interface and `register_parser` for adding one.
+
+TypeScript and JavaScript (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`) are read by a small scanner in `docbot/graph_ts.py` with no extra dependency. It finds functions, arrow-function and function-expression constants, classes and their methods, interfaces, enums and type aliases, with their signatures as written. A symbol is public when it is exported (`export`, `export { x }`, `export default`, `module.exports`, `exports.x`), its name does not start with `_`, and, for a class member, it is not `private`, `protected` or `#private` and the class is itself exported. Imports (`import ... from`, `import x = require()`, `require()`, `import()` and `export ... from`) that start with `.` are followed to the scanned file, trying the path as written, then `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, then `/index` with each; `./a.js` also finds `a.ts`. Bare package imports are external. Calls resolve through named, default and namespace imports, `this.method()` and `new Class()`. Interface hashes cover each exported signature and the text of a type alias, interface or enum (up to 300 characters), not function bodies.
+
+Limits: it is not a TypeScript parser. Path aliases from `tsconfig.json` (`@/x`), `baseUrl` and package `exports` are not followed, so such imports stay unresolved. Calls inside template literals, on values of unknown type, and through `export *` re-exports are not resolved. Properties that are not functions are not symbols. `Foo.prototype.x = ...` assignments are not symbols. JSX text with unbalanced brackets, or a file with unbalanced brackets or an unterminated comment or template literal, is listed with an `error` and no symbols. A regular expression written after `)` or a bare `/` in unusual places can be misread. The fact check applies its parameter and class-member checks to Python only; for TypeScript and JavaScript it checks file paths (not under `dist/`, `build/`, `node_modules/` or `.min.` bundles) and names defined in the graph, and it never reports an unknown function name when the repo has code that is not Python, since a language's own globals are not in the graph.
 
 ### Fact checking
 
 After a module page is written, Doc-Bot reads its inline code spans (not fenced code blocks) and checks the ones the code graph can decide:
 
-- a file path with a Python extension must exist in the scan or on disk;
+- a file path with a Python, TypeScript or JavaScript extension must exist in the scan or on disk;
 - a call such as `helper(x)` must name a function, class or imported name that exists, and `Class.method(x)` must name a method the scanned class has;
 - a signature, written as `def f(a, b)` or with annotations or `->`, must list the real parameter names. A bare `f(a, b)` is read as a call, not a signature, and is not compared.
 
@@ -164,7 +168,7 @@ Checks run against every scanned file, not only the modules being rewritten. A c
 
 A page that still carries an unverified note is recorded like any other page, so it is not retried until its code changes; use `force` to try again.
 
-It is deliberately narrow. Third-party functions, config keys, bare words, `a.b.c` chains whose first name is not a scanned class, and anything in a module that contains files other than Python are not checked, so a clean result means no *detectable* mistake, not that the page is right. Statements about behaviour are not checked at all. The correction may itself introduce mistakes the check cannot see.
+It is deliberately narrow. Third-party functions, config keys, bare words, `a.b.c` chains whose first name is not a scanned class, and anything in a module that contains files other than Python, TypeScript or JavaScript are not checked, so a clean result means no *detectable* mistake, not that the page is right. Statements about behaviour are not checked at all. The correction may itself introduce mistakes the check cannot see.
 
 ## Running locally
 

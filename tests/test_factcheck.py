@@ -88,7 +88,7 @@ def test_symbols_can_be_switched_off():
 
 
 def test_repo_with_no_parsed_code_never_flags_symbols():
-    g = graph({"app.js": "function a() {}\n"})
+    g = graph({"app.go": "func a() {}\n"})
     assert FactChecker(g).check("`a()`, `b()`") == []
 
 
@@ -145,7 +145,7 @@ def test_verify_survives_an_api_failure_during_correction():
 
 
 def test_symbols_are_skipped_for_modules_with_unparsed_files():
-    files = {**CODE, "lib/x.js": "function z() {}\n"}
+    files = {**CODE, "lib/x.go": "func z() {}\n"}
     w = writer([])
     out = verify(make_doc("`ghost()`"), list(files), graph(files), w, FactChecker(graph(files)))
     assert out.unverified == [] and w.client.beta.messages.calls == []
@@ -241,7 +241,7 @@ def test_chained_calls_are_not_read_as_a_call_to_the_first_name():
 
 
 def test_names_that_may_live_in_other_languages_are_not_reported():
-    files = {**CODE, "b/c.js": "function foo() {}\n"}
+    files = {**CODE, "b/c.go": "func foo() {}\n"}
     g = graph(files)
     assert FactChecker(g, paths=list(files)).check("`foo(a, b)`, `def foo(a, b)`") == []
     assert len(FactChecker(g, paths=list(CODE)).check("`foo(a, b)`")) == 1

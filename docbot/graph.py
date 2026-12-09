@@ -2,7 +2,12 @@
 
 Languages plug in through `LanguageParser`: a parser turns one file into a `FileInfo`
 (symbols, imports, calls as plain names) and `CodeGraph` does the language-independent work
-of linking them. Only Python is built in; call `register_parser` to add another.
+of linking them. Python (below) and TypeScript/JavaScript (`graph_ts.py`) are built in; call
+`register_parser` to add another.
+
+A parser whose import targets are file paths, not dotted names, may define
+`resolve_import(path, target, files)` to map a target to a scanned file itself, and
+`self_names` for the receiver of its method calls (`this`).
 
 Resolution is static and best effort. An import that points outside the scanned files, or a
 call on a value whose type is unknown, stays unresolved rather than being guessed.
@@ -61,6 +66,7 @@ class FileInfo:
     imports: list[Import] = field(default_factory=list)
     calls: list[Call] = field(default_factory=list)
     error: str = ""  # why the file could not be parsed
+    default_export: str = ""  # qualname of the symbol a default import receives, if any
 
 
 class LanguageParser(Protocol):
@@ -331,17 +337,26 @@ class CodeGraph:
             local: dict[str, tuple[str, str]] = {}
             for imp in info.imports:
                 target = imp.target
-                if target.startswith("."):
-                    target = parser.resolve_relative(path, target) if parser else ""
-                imp.resolved = self._lookup(path, parser, target) if target else ""
+                resolver = getattr(parser, "resolve_import", None)
+                if resolver:
+                    imp.resolved = resolver(path, target, self.files)
+                else:
+                    if target.startswith("."):
+                        target = parser.resolve_relative(path, target) if parser else ""
+                    imp.resolved = self._lookup(path, parser, target) if target else ""
                 if imp.names:
                     for item in imp.names:
                         name, _, alias = item.partition(" as ")
                         local_name = alias or name
                         sym = f"{imp.resolved}::{name}" if imp.resolved else ""
+                        if name == "default" and imp.resolved:
+                            default = self.files[imp.resolved].default_export
+                            sym = f"{imp.resolved}::{default}" if default else ""
                         if sym in self.symbols:
                             local[local_name] = ("symbol", sym)
                             continue
+                        if resolver:
+                            continue  # file-path imports have no `from pkg import module`
                         sub = self._lookup(path, parser, f"{target}.{name}" if target else name)
                         if sub:  # `from pkg import module`
                             local[local_name] = ("file", sub)
@@ -363,7 +378,8 @@ class CodeGraph:
                     return found
             kind, value = local.get(parts[0], ("", ""))
             return value if kind == "symbol" else ""
-        if parts[0] in ("self", "cls"):
+        receivers = getattr(parser_for(path), "self_names", ("self", "cls"))
+        if parts[0] in receivers:
             for i in range(len(scope) - 1, 0, -1):
                 owner = ".".join(scope[:i])
                 if any(s.qualname == owner and s.kind == "class" for s in self.files[path].symbols):
@@ -419,3 +435,6 @@ class CodeGraph:
                 for p, i in sorted(self.files.items())
             },
         }
+
+
+from . import graph_ts  # noqa: E402,F401  (registers the TypeScript and JavaScript parser)
