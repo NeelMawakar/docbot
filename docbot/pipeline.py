@@ -14,6 +14,7 @@ from pathlib import Path
 from .config import Config, ConfigError
 from .confluence import OUTDATED_LABEL, Confluence, ConfluenceError
 from .diagram import architecture_section
+from .factcheck import FactChecker, verify
 from .graph import CodeGraph
 from .render import build_page, info_panel, link_modules
 from .report import PageRecord
@@ -174,7 +175,12 @@ class _MarkdownPublisher(_DryRunPublisher):
 
 
 def _documents(
-    writer: Writer, modules: list[Module], repo: str, workers: int
+    writer: Writer,
+    modules: list[Module],
+    repo: str,
+    workers: int,
+    cfg: Config | None = None,
+    universe: list[Module] | None = None,
 ) -> Iterator[tuple[Module, ModuleDoc | ContentError]]:
     """Document modules on up to `workers` threads, yielding results in module order.
 
@@ -184,10 +190,22 @@ def _documents(
     Any other error is raised when its turn comes, and modules not yet started are dropped.
     """
 
+    checker = graph = None
+    if cfg is not None and cfg.fact_check and modules:
+        # Pages may mention code in modules that are not being rewritten, so check against all.
+        files = [f for m in universe or modules for f in m.files]
+        graph = CodeGraph.build(files)
+        checker = FactChecker(graph, cfg.repo_root, [f.path for f in files])
+
     def work(m: Module) -> ModuleDoc | ContentError:
         log.info("Writing %s (%d files)", m.name, len(m.files))
         try:
-            return writer.document_module(m, repo)
+            doc = writer.document_module(m, repo)
+            if checker:
+                doc = verify(doc, [f.path for f in m.files], graph, writer, checker)
+                if doc.unverified:
+                    log.warning("%s: %d unverified statement(s)", m.name, len(doc.unverified))
+            return doc
         except ContentError as e:
             return e
 
@@ -275,7 +293,7 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
             )
         else:
             pending.append(m)
-    for m, doc in _documents(writer, pending, repo, cfg.concurrency):
+    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
         title = module_title(repo, m.name)
         prev = old.get(title) if isinstance(old.get(title), dict) else {}
         if isinstance(doc, ContentError):
@@ -292,7 +310,7 @@ def _run_markdown(cfg: Config, writer: Writer, modules: list[Module], salt: str,
         summaries[m.name] = doc.summary
         result.written.append(m.name)
         result.pages.append(
-            PageRecord(m.name, title, "written", len(m.files), path, doc.summary)
+            PageRecord(m.name, title, "written", len(m.files), path, doc.summary, doc.unverified)
         )
     result.urls.update(files)
 
@@ -342,7 +360,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
     if cfg.dry_run:
         dry = _DryRunPublisher(cfg.out_dir)
         summaries = {}
-        for m, doc in _documents(writer, modules, repo, cfg.concurrency):
+        for m, doc in _documents(writer, modules, repo, cfg.concurrency, cfg):
             if isinstance(doc, ContentError):
                 log.error("Could not document %s: %s", m.name, doc)
                 result.failed[m.name] = str(doc)
@@ -357,7 +375,10 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
             result.written.append(m.name)
             summaries[m.name] = doc.summary
             result.pages.append(
-                PageRecord(m.name, title, "written", len(m.files), result.urls[title], doc.summary)
+                PageRecord(
+                    m.name, title, "written", len(m.files), result.urls[title],
+                    doc.summary, doc.unverified,
+                )
             )
         md = _overview_markdown(writer, cfg, modules, summaries, mermaid=False)
         md = link_modules(md, _module_urls(modules, repo, result.urls, dry=True))
@@ -416,7 +437,7 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         else:
             pending.append(m)
 
-    for m, doc in _documents(writer, pending, repo, cfg.concurrency):
+    for m, doc in _documents(writer, pending, repo, cfg.concurrency, cfg, modules):
         title = module_title(repo, m.name)
         existing, state, digest = known[m.name]
         if isinstance(doc, ContentError):
@@ -438,7 +459,9 @@ def run(cfg: Config, writer: Writer | None = None, confluence: Confluence | None
         result.written.append(m.name)
         result.urls[title] = page.url
         result.pages.append(
-            PageRecord(m.name, title, "written", len(m.files), page.url, doc.summary)
+            PageRecord(
+                m.name, title, "written", len(m.files), page.url, doc.summary, doc.unverified
+            )
         )
         changed = True
 

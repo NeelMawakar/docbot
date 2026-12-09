@@ -85,6 +85,7 @@ class Config:
 
     dry_run: bool = False
     force: bool = False
+    fact_check: bool = True  # check pages against the code graph and correct mistakes
     plan: bool = False
     out_dir: str = "docbot-out"
     output: str = "confluence"  # where pages go: confluence or markdown
@@ -117,6 +118,7 @@ class Config:
             concurrency=_parse_int("concurrency", get("concurrency"), cls.concurrency),
             dry_run=_truthy(get("dry-run", "false")),
             force=_truthy(get("force", "false")),
+            fact_check=_truthy(get("fact-check", "true")),
             output=get("output", cls.output).lower() or cls.output,
             markdown_dir=get("markdown-dir", cls.markdown_dir) or cls.markdown_dir,
             report_path=env.get("INPUT_REPORT_PATH", cls.report_path).strip(),
