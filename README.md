@@ -146,7 +146,7 @@ The dashboard in `frontend/` reads these files. Serve the folder (`python -m htt
 
 For each page it gives the reason: new page, files added, changed or removed, a dependency whose public interface changed, a different model, effort or prompt version, or `force`. The number of Claude requests is a worst case (the same count as `--plan` for those modules, plus one for the overview) and leaves out fact-check corrections. `examples/preview-workflow.yml` shows a pull request workflow.
 
-Limits: file names are only available for pages written by this version or later, because older pages did not record per-file hashes; until such a page is next rewritten, the preview says the code or settings changed without naming files. The preview shows why and how much, not the new text, which only Claude can write. If the pull request is merged with changes made elsewhere, the real run can differ.
+Limits: file names are only available for pages written by this version or later, because older pages did not record per-file hashes; until such a page is next rewritten, the preview says the code or settings changed without naming files. The preview shows why and how much, not the new text, which only Claude can write. A module with more than 200 files records no file list. A module that is back after being labelled outdated shows as unchanged (the label is removed on the real run). The overview is also rewritten by a real run when any module fails, which a preview cannot predict. If the pull request is merged with changes made elsewhere, the real run can differ. `--preview` takes priority over `--plan` and `--graph`.
 
 ### Dependency diagram
 

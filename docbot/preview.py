@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import Config
+from .config import Config, ConfigError
 from .confluence import Confluence
 from .pipeline import (
     OVERVIEW,
@@ -44,6 +43,7 @@ def _why_changed(module: Module, state: dict, digest: str, cfg: Config, deps: di
     title = module_title(cfg.repo_name, module.name)
     change = PageChange(module.name, title, UNCHANGED)
     old_files = state.get("files") if isinstance(state.get("files"), dict) else None
+    old_files = old_files or None  # an empty record means too many files were tracked
     content_differs = state.get("hash") != digest
     if content_differs:
         if old_files is None:
@@ -103,10 +103,19 @@ def _confluence_states(cfg: Config, conf: Confluence, modules: list[Module]):
 def _markdown_states(cfg: Config, modules: list[Module]):
     pub_dir = markdown_root(cfg)
     old = _load_state(pub_dir / STATE_FILE)
+    index = pub_dir / "index.md"
+    if index.exists() and not index.read_text(encoding="utf-8", errors="replace").startswith(
+        _MarkdownPublisher.NOTE
+    ):
+        raise ConfigError(
+            f"{index} exists and was not written by Doc-Bot. "
+            "Move it or choose another markdown-dir."
+        )
+    names = _MarkdownPublisher(str(pub_dir), create=False)  # one instance, as a real run does
     found = []
     for m in modules:
         title = module_title(cfg.repo_name, m.name)
-        stem = _MarkdownPublisher(str(pub_dir))._stem(title)
+        stem = names._stem(title)
         exists = (pub_dir / f"{stem}.md").exists()
         state = old.get(title) if isinstance(old.get(title), dict) else {}
         found.append((m, exists, state))
@@ -179,7 +188,8 @@ def format_preview(changes: list[PageChange], cfg: Config) -> str:
         f"{sum(c.status == OUTDATED for c in todo)} labelled outdated, "
         f"{sum(c.status == UNCHANGED for c in changes)} unchanged. "
         f"At most {sum(c.requests for c in todo)} Claude request(s), before any fact-check "
-        "corrections. Nothing was published and Claude was not called."
+        "corrections. The overview can also be rewritten when a module fails, which is not "
+        "predictable. Nothing was published and Claude was not called."
     )
     lines.append("")
     for c in todo:
@@ -189,10 +199,6 @@ def format_preview(changes: list[PageChange], cfg: Config) -> str:
             if paths and c.status != NEW:
                 lines.append("  - " + _names(label, paths))
     return "\n".join(lines) + "\n"
-
-
-def to_json(changes: list[PageChange]) -> str:
-    return json.dumps([c.__dict__ for c in changes], indent=2)
 
 
 def write_preview(path: str, text: str) -> None:

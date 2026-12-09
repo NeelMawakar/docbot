@@ -180,3 +180,67 @@ def test_state_records_file_hashes(sample_repo):
     state = conf.state[conf.pages[module_title("sample", "lib")].id]
     assert list(state["files"]) == ["lib/math.py"]
     json.dumps(state)
+
+
+def test_markdown_preview_creates_no_folder(sample_repo):
+    cfg = Config(repo_root=str(sample_repo), repo_name="sample", output="markdown", preview=True)
+    preview(cfg)
+    assert not (sample_repo / "docs").exists()
+
+
+def test_markdown_preview_refuses_foreign_index_like_a_real_run(sample_repo):
+    (sample_repo / "docs").mkdir()
+    (sample_repo / "docs" / "index.md").write_text("mine\n")
+    cfg = Config(repo_root=str(sample_repo), repo_name="sample", output="markdown", preview=True)
+    with pytest.raises(ConfigError, match="not written by Doc-Bot"):
+        preview(cfg)
+
+
+def test_markdown_preview_names_files_like_a_real_run_when_titles_collide(tmp_path):
+    for d in ("a-b", "a/b"):
+        (tmp_path / d).mkdir(parents=True)
+        (tmp_path / d / "x.py").write_text("X = 1\n")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    cfg = Config(repo_root=str(tmp_path), repo_name="r", anthropic_api_key="k",
+                 output="markdown", module_depth=2)
+    run(cfg, writer=Writer("k", "claude-opus-5-5", "medium", client=FakeAnthropic()))
+    cfg.preview = True
+    changes = preview(cfg)
+    assert {c.status for c in changes} == {UNCHANGED}
+
+
+def test_large_module_records_no_file_list_and_preview_falls_back(tmp_path):
+    for i in range(201):
+        (tmp_path / "big").mkdir(exist_ok=True)
+        (tmp_path / "big" / f"f{i}.py").write_text(f"X = {i}\n")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    conf = _published(tmp_path)
+    state = conf.state[conf.pages[module_title("sample", "big")].id]
+    assert state["files"] == {}
+    (tmp_path / "big" / "f0.py").write_text("X = 'changed'\n")
+    big = _by_module(preview(_cfg(tmp_path, preview=True), confluence=conf))["big"]
+    assert big.status == UPDATE and "did not record" in big.reasons[0]
+
+
+def test_returned_module_with_stale_flag_previews_as_unchanged(sample_repo):
+    conf = _published(sample_repo)
+    conf.state[conf.pages[module_title("sample", "lib")].id]["stale"] = True
+    changes = _by_module(preview(_cfg(sample_repo, preview=True), confluence=conf))
+    assert changes["lib"].status == UNCHANGED
+
+
+def test_overview_hash_difference_alone_updates_overview(sample_repo):
+    conf = _published(sample_repo)
+    conf.state[conf.pages["sample"].id] = {}
+    ov = preview(_cfg(sample_repo, preview=True), confluence=conf)[0]
+    assert ov.status == UPDATE and "set of modules" in ov.reasons[0]
+
+
+def test_empty_preview_path_writes_no_file(sample_repo, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    cli.main(["--repo-root", str(sample_repo), "--repo-name", "s", "--output", "markdown",
+              "--preview", "--preview-path", ""])
+    assert not (tmp_path / "docbot-preview.md").exists()

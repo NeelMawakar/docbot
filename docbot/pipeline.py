@@ -170,9 +170,10 @@ def overview_hash(modules: list[Module], salt: str) -> str:
 class _DryRunPublisher:
     """Writes pages to a local folder instead of Confluence."""
 
-    def __init__(self, out_dir: str):
+    def __init__(self, out_dir: str, create: bool = True):
         self.out = Path(out_dir)
-        self.out.mkdir(parents=True, exist_ok=True)
+        if create:
+            self.out.mkdir(parents=True, exist_ok=True)
         self._claimed: dict[str, str] = {}  # file stem -> title that owns it
 
     def _stem(self, title: str) -> str:
