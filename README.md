@@ -166,6 +166,31 @@ A page that still carries an unverified note is recorded like any other page, so
 
 It is deliberately narrow. Third-party functions, config keys, bare words, `a.b.c` chains whose first name is not a scanned class, and anything in a module that contains files other than Python are not checked, so a clean result means no *detectable* mistake, not that the page is right. Statements about behaviour are not checked at all. The correction may itself introduce mistakes the check cannot see.
 
+## Evaluating documentation
+
+To compare prompt or model changes, Doc-Bot can score generated pages. Scores are heuristics computed by code, with no network calls, so the same pages always give the same numbers. They are a way to spot regressions, not a measure of quality.
+
+- **Coverage**: the share of a module's public symbols (from the code graph) that its page mentions. A name counts when it appears as a whole word in a code span or code block, or in plain text if it looks like an identifier (underscore, digit or capital letter). A plain lowercase name such as `add` must be in code, because the word is common in prose. Methods also match as `Class.method`.
+- **Accuracy**: `1 - mistakes / claims`, where a claim is an inline code span the fact checker can decide (a file path, a call or a signature). A page with no claims has no accuracy and is left out of the overall figure. The overall numbers pool all modules, so large modules weigh more.
+- A module with no page scores 0 coverage and is listed as `no page`.
+
+Commands:
+
+```
+# Document the bundled sample repository (eval/sample_repo) and score it.
+# This makes real Claude requests and needs ANTHROPIC_API_KEY.
+python -m docbot --evaluate --markdown-dir docbot-eval-pages --eval-json scores-new.json
+
+# Score pages you already have, with no Claude requests. Page files must be named as
+# Markdown output names them, from --repo-name (for example `myrepo-lib.md`).
+python -m docbot --evaluate docs --repo-root . --repo-name myrepo --eval-json scores.json
+
+# Show the change in percentage points between two saved results.
+python -m docbot --compare scores-old.json scores-new.json
+```
+
+Limits: a mention is not a good explanation, and a claim that passes is only consistent with the code, not proof that the prose around it is right. Claude's output varies between runs, so compare several runs before drawing conclusions from small differences. The sample repository is three small modules; change it and old scores stop being comparable.
+
 ## Running locally
 
 ```bash
