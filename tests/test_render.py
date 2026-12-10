@@ -1,3 +1,5 @@
+import pytest
+
 from docbot.render import build_page, link_modules, markdown_to_storage
 
 
@@ -84,3 +86,56 @@ def test_link_modules_fence_closes_only_with_its_own_marker():
 
 def test_link_modules_escapes_open_parens_too():
     assert link_modules("`lib`", {"lib": "https://x/a(b)"}) == "[`lib`](https://x/a%28b%29)"
+
+
+def _well_formed(storage: str) -> None:
+    from xml.dom.minidom import parseString
+
+    parseString(f'<r xmlns:ac="urn:ac">{storage}</r>')
+
+
+@pytest.mark.parametrize(
+    "md",
+    [
+        "Returns List<String> or <T>",
+        "line one<br>line two",
+        "<div>raw block</div>",
+        "<img src=x>",
+        "<!-- a comment -->",
+        "> <quoted>",
+        "| a |\n|---|\n| <x> |",
+        "AT&T and &bogus; and &nbsp;",
+        "bad refs &#0; &#11; &#xD800; &#1114112; ok &#65; &#x41;",
+        "control \x00 and \x0b chars",
+        "```\ncode \x00 \x0b\n```",
+    ],
+)
+def test_raw_html_in_prose_keeps_the_page_well_formed(md):
+    _well_formed(markdown_to_storage(md))
+
+
+def test_raw_html_is_shown_as_text():
+    assert markdown_to_storage("a <br> b") == "<p>a &lt;br&gt; b</p>"
+
+
+def test_html_only_entities_become_numeric():
+    assert markdown_to_storage("a&nbsp;b &copy; &amp; &lt;") == "<p>a&#160;b &#169; &amp; &lt;</p>"
+
+
+def test_unknown_entity_is_shown_literally():
+    assert markdown_to_storage("&bogus;") == "<p>&amp;bogus;</p>"
+
+
+def test_code_blocks_keep_entities_and_tags_untouched():
+    out = markdown_to_storage("```\n<y> &nbsp; &amp;\n```\n\nand `<b>&nbsp;`")
+    assert "<![CDATA[<y> &nbsp; &amp;]]>" in out
+    assert "<code>&lt;b&gt;&amp;nbsp;</code>" in out
+    _well_formed(out)
+
+
+def test_invalid_character_references_are_shown_as_text():
+    assert markdown_to_storage("&#0; &#65;") == "<p>&amp;#0; &#65;</p>"
+
+
+def test_control_characters_are_dropped():
+    assert markdown_to_storage("a\x00b\x0bc") == "<p>abc</p>"

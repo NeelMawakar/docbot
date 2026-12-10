@@ -39,11 +39,55 @@ def _code_macro(match: re.Match) -> str:
     )
 
 
-def markdown_to_storage(md: str) -> str:
-    body = markdown.markdown(
-        md, extensions=["fenced_code", "tables", "sane_lists"], output_format="xhtml"
+_XML_ENTITIES = {"amp", "lt", "gt", "quot", "apos"}
+_ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);")
+# Characters XML 1.0 forbids, including raw control characters and surrogates.
+_ILLEGAL_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _legal_xml_char(code: int) -> bool:
+    return code in (9, 10, 13) or 0x20 <= code <= 0xD7FF or 0xE000 <= code <= 0xFFFD or (
+        0x10000 <= code <= 0x10FFFF
     )
-    return _CODE_BLOCK.sub(_code_macro, body)
+
+
+def _numeric_entity(m: re.Match) -> str:
+    """Rewrite an HTML-only entity such as &nbsp; as a number; XML only knows five names."""
+    name = m.group(1)
+    if name.startswith("#"):
+        code = int(name[2:], 16) if name[1] in "xX" else int(name[1:])
+        return m.group(0) if _legal_xml_char(code) else "&amp;" + m.group(0)[1:]
+    if name in _XML_ENTITIES:
+        return m.group(0)
+    char = html.unescape(m.group(0))
+    if char == m.group(0):
+        return "&amp;" + m.group(0)[1:]  # not a real entity: show it as text
+    return "".join(f"&#{ord(c)};" for c in char)
+
+
+def _new_markdown() -> markdown.Markdown:
+    """A converter that treats raw HTML as text, so `List<String>` or `<br>` cannot break the page.
+
+    Confluence rejects a page whose storage format is not well-formed XML. Claude's prose
+    sometimes contains angle brackets outside code spans; escaping them keeps the page valid.
+    """
+    md = markdown.Markdown(
+        extensions=["fenced_code", "tables", "sane_lists"], output_format="xhtml"
+    )
+    md.preprocessors.deregister("html_block")
+    md.inlinePatterns.deregister("html")
+    return md
+
+
+def markdown_to_storage(md: str) -> str:
+    body = _new_markdown().convert(_ILLEGAL_XML.sub("", md))
+    out, last = [], 0
+    for m in _CODE_BLOCK.finditer(body):  # code is converted as is; only prose is repaired
+        out.append(_ENTITY.sub(_numeric_entity, body[last : m.start()]))
+        out.append(_code_macro(m))
+        last = m.end()
+    out.append(_ENTITY.sub(_numeric_entity, body[last:]))
+    return "".join(out)
 
 
 def info_panel(text: str) -> str:
