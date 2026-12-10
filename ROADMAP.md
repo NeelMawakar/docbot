@@ -12,6 +12,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Symbolic links are skipped when scanning, so a link to a file outside the repository cannot leak its contents into prompts or pages
 - [x] Pull request previews: `--preview` shows which pages a run would create, update or label outdated, and why (named files, interface changes, settings), without calling Claude or publishing
 - [x] Documentation evaluation: `--evaluate` scores pages for coverage of public symbols and fact-check accuracy on a fixed sample repository, and `--compare` shows score changes between runs
 - [x] TypeScript and JavaScript in the code graph: symbols, imports with path resolution, calls, diagrams, impact hashes, and a fact check that applies only Python rules to Python
