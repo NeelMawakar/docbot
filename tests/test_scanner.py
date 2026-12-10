@@ -1,3 +1,6 @@
+import os
+import subprocess
+
 from docbot.config import DEFAULT_EXCLUDE
 from docbot.scanner import ROOT_MODULE, Module, SourceFile, module_name, scan
 
@@ -42,3 +45,15 @@ def test_hash_changes_with_content_and_salt():
     assert m1.content_hash() != m2.content_hash()
     assert m1.content_hash("v1") != m1.content_hash("v2")
     assert m1.content_hash("v1") == Module("m", [SourceFile("a.py", "x")]).content_hash("v1")
+
+
+def test_symlinks_are_not_followed(sample_repo, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside") / "secret.txt"
+    outside.write_text("TOP SECRET\n")
+    os.symlink(outside, sample_repo / "lib" / "leak.txt")
+    os.symlink(sample_repo / "lib" / "math.py", sample_repo / "lib" / "alias.py")
+    subprocess.run(["git", "add", "-A"], cwd=sample_repo, check=False)  # tracked, if a checkout
+    paths = {f.path for m in scan(sample_repo, [], DEFAULT_EXCLUDE) for f in m.files}
+    assert "lib/leak.txt" not in paths
+    assert "lib/alias.py" not in paths
+    assert "lib/math.py" in paths

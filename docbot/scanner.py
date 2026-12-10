@@ -105,7 +105,8 @@ def scan(
             continue
         full = root / rel
         try:
-            if not full.is_file() or full.stat().st_size > max_bytes:
+            # A symlink can point outside the repo (or at a secret); never read through it.
+            if full.is_symlink() or not full.is_file() or full.stat().st_size > max_bytes:
                 continue
             data = full.read_bytes()
         except OSError:

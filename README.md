@@ -111,6 +111,7 @@ Doc-Bot overwrites its pages on every update, and each page says so at the top. 
 Each changed module is one Claude request, and the overview is one more. A module with more than about 300,000 characters of source is summarized in parts first, which takes one extra request per part. To keep costs down:
 - Use `include` to limit Doc-Bot to the code that matters.
 - Use `exclude` to skip tests, fixtures and generated files.
+- Symbolic links are never followed, so a link pointing outside the repository cannot send other files to Claude or Confluence.
 - Lower `effort`.
 
 If Claude declines a request, Doc-Bot uses the API's server-side fallback, which re-runs it on another model.
