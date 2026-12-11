@@ -6,6 +6,7 @@ import html
 import re
 
 import markdown
+from markdown.treeprocessors import Treeprocessor
 
 # Languages the Confluence code macro highlights; anything else renders as plain text.
 _CODE_LANGS = {
@@ -65,6 +66,27 @@ def _numeric_entity(m: re.Match) -> str:
     return "".join(f"&#{ord(c)};" for c in char)
 
 
+_SAFE_SCHEME = re.compile(r"^(https?|mailto):", re.I)
+_ANY_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
+
+
+def _is_safe_url(url: str) -> bool:
+    """Relative links, anchors and http, https or mailto links; never javascript: or data:."""
+    cleaned = re.sub(r"[\x00-\x20]", "", html.unescape(url))
+    return bool(_SAFE_SCHEME.match(cleaned)) or not _ANY_SCHEME.match(cleaned)
+
+
+class _SafeLinks(Treeprocessor):
+    """Drop the URL of a link or image whose scheme could run code, keeping its text."""
+
+    def run(self, root):
+        for el in root.iter():
+            attr = {"a": "href", "img": "src"}.get(el.tag)
+            if attr and not _is_safe_url(el.get(attr, "")):
+                el.set(attr, "#" if attr == "href" else "")
+        return None
+
+
 def _new_markdown() -> markdown.Markdown:
     """A converter that treats raw HTML as text, so `List<String>` or `<br>` cannot break the page.
 
@@ -76,6 +98,7 @@ def _new_markdown() -> markdown.Markdown:
     )
     md.preprocessors.deregister("html_block")
     md.inlinePatterns.deregister("html")
+    md.treeprocessors.register(_SafeLinks(md), "safe_links", 5)
     return md
 
 

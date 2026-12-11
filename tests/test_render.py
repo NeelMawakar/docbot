@@ -139,3 +139,22 @@ def test_invalid_character_references_are_shown_as_text():
 
 def test_control_characters_are_dropped():
     assert markdown_to_storage("a\x00b\x0bc") == "<p>abc</p>"
+
+
+@pytest.mark.parametrize(
+    "url", ["javascript:alert(1)", "JaVa\tScript:x", "data:text/html,x", "&#106;avascript:x"]
+)
+def test_unsafe_link_schemes_are_dropped(url):
+    out = markdown_to_storage(f"[click]({url}) ![pic]({url})")
+    assert "script:" not in out.lower() and "data:" not in out.lower()
+    assert 'href="#"' in out and ">click</a>" in out
+    assert 'src=""' in out
+
+
+@pytest.mark.parametrize(
+    "url", ["https://a.b/?x=1&y=2", "http://a.b", "mailto:a@b.c", "../docs/x.md", "#frag"]
+)
+def test_safe_links_are_kept(url):
+    out = markdown_to_storage(f"[t]({url})")
+    assert 'href="#"' not in out or url == "#frag"
+    assert url.replace("&", "&amp;") in out
