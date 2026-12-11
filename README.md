@@ -129,6 +129,8 @@ Set `output: markdown` (or `--output markdown`) to write pages into a folder in 
 
 ## Links in the overview
 
+Links and images in Claude's prose are limited to `http`, `https`, `mailto` and relative URLs; any other scheme (`javascript:`, `data:`) is dropped and the link text is kept.
+
 After Claude writes the overview, Doc-Bot turns every code span that is exactly a module name (such as `` `lib` `` or `` `src/util/` ``) into a link to that module's page. The links are added by code, not by Claude, so they always point at real pages. Spans like `` `lib.add()` ``, text inside code blocks, and the top-level files module are left alone, and so is a module whose page failed and does not exist yet. In a dry run the links point at the sibling `.html` file. The overview prompt now asks for module names in backticks; an overview already published is updated the next time any module changes (or with `force`).
 
 ## Run report and dashboard
