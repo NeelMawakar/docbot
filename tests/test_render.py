@@ -158,3 +158,12 @@ def test_safe_links_are_kept(url):
     out = markdown_to_storage(f"[t]({url})")
     assert 'href="#"' not in out or url == "#frag"
     assert url.replace("&", "&amp;") in out
+
+
+def test_leaked_markdown_placeholder_never_reaches_the_page():
+    # Python-Markdown can leave its internal STX/ETX placeholder in image alt text.
+    from xml.dom import minidom
+
+    out = markdown_to_storage("<![CDATA[&amp;&* ](http://a?b=1&c=2)`](http://a?b=1&c=2)")
+    assert "klzzwxh" not in out and "\x02" not in out and "\x03" not in out
+    minidom.parseString("<r>" + out + "</r>")
