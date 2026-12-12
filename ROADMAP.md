@@ -12,6 +12,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Pages no longer fail in Confluence when the Markdown converter leaks an internal placeholder character into image alt text
 - [x] Links and images in Claude's prose keep only `http`, `https`, `mailto` and relative URLs, so a `javascript:` or `data:` link (for example from a prompt injected through repository text) never reaches a page
 - [x] Raw HTML in Claude's prose (`List<String>`, `<br>`, `&nbsp;`) is escaped or converted, so Confluence no longer rejects pages as malformed XML
 - [x] Symbolic links are skipped when scanning, so a link to a file outside the repository cannot leak its contents into prompts or pages

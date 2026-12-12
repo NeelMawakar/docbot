@@ -102,8 +102,15 @@ def _new_markdown() -> markdown.Markdown:
     return md
 
 
+# Python-Markdown stashes some text (such as an entity inside image alt text) behind a
+# placeholder wrapped in STX and ETX control characters. It sometimes fails to put the text back,
+# and the leftover is an illegal XML character that makes Confluence reject the whole page.
+_LEAKED_PLACEHOLDER = re.compile("\x02klzzwxh:\\d+\x03")
+
+
 def markdown_to_storage(md: str) -> str:
     body = _new_markdown().convert(_ILLEGAL_XML.sub("", md))
+    body = _ILLEGAL_XML.sub("", _LEAKED_PLACEHOLDER.sub("", body))
     out, last = [], 0
     for m in _CODE_BLOCK.finditer(body):  # code is converted as is; only prose is repaired
         out.append(_ENTITY.sub(_numeric_entity, body[last : m.start()]))
