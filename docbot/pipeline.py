@@ -133,9 +133,18 @@ def changed_dependencies(state: dict, deps: dict[str, str]) -> list[str]:
     return sorted(name for name in old.keys() | deps.keys() if old.get(name) != deps.get(name))
 
 
+MAX_TITLE_CHARS = 200
+
+
 def module_title(repo: str, module: str) -> str:
     label = "Top-level files" if module == ROOT_MODULE else module
-    return f"{repo} / {label}"
+    title = f"{repo} / {label}"
+    if len(title) <= MAX_TITLE_CHARS:
+        return title
+    # Confluence rejects titles over 255 characters and a file name over 255 bytes fails to
+    # write. A hash of the full title keeps two long modules with the same start distinct.
+    digest = hashlib.sha256(title.encode()).hexdigest()[:8]
+    return f"{title[: MAX_TITLE_CHARS - 9].rstrip()} {digest}"
 
 
 def _module_urls(modules: list[Module], repo: str, urls: dict[str, str], dry: bool) -> dict:
