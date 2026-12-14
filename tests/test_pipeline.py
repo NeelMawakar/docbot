@@ -465,3 +465,23 @@ def test_failed_new_module_is_not_linked(sample_repo):
     assert "<code>lib</code>" in body and "<code>src</code>" in body
     assert f'href="{conf.pages["sample / src"].url}"><code>src</code>' in body
     assert "><code>lib</code></a>" not in body
+
+
+def test_long_module_title_is_capped_and_stays_unique():
+    from docbot.pipeline import MAX_TITLE_CHARS, module_title
+
+    deep = "/".join(["verylongdirectoryname"] * 15)
+    a, b = module_title("r", deep + "/a"), module_title("r", deep + "/b")
+    assert len(a) <= MAX_TITLE_CHARS and len(b) <= MAX_TITLE_CHARS
+    assert a != b
+    assert a == module_title("r", deep + "/a")  # stable between runs
+    assert module_title("r", "lib") == "r / lib"  # short titles are untouched
+
+
+def test_dry_run_writes_page_for_very_long_module_path(tmp_path):
+    from docbot.pipeline import _DryRunPublisher, module_title
+
+    title = module_title("r", "/".join(["verylongdirectoryname"] * 15))
+    pub = _DryRunPublisher(str(tmp_path))
+    pub.save(title, "body", "<p>body</p>")
+    assert len(list(tmp_path.glob("*.md"))) == 1

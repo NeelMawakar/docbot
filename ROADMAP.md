@@ -12,6 +12,8 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Very long module paths no longer break a run: page titles are capped at 200 characters with a short hash so Confluence accepts them and dry-run file names fit
+
 - [x] Pages no longer fail in Confluence when the Markdown converter leaks an internal placeholder character into image alt text
 - [x] Links and images in Claude's prose keep only `http`, `https`, `mailto` and relative URLs, so a `javascript:` or `data:` link (for example from a prompt injected through repository text) never reaches a page
 - [x] Raw HTML in Claude's prose (`List<String>`, `<br>`, `&nbsp;`) is escaped or converted, so Confluence no longer rejects pages as malformed XML
