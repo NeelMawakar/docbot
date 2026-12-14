@@ -12,6 +12,7 @@ Work planned for Doc-Bot, most useful first. Each item ships with tests and any 
 
 ## Done
 
+- [x] Private keys and credential files (`*.pem`, `*.key`, `id_rsa`, `.npmrc`, `credentials.json`, Terraform state and similar) are excluded by default, so they never reach prompts or pages
 - [x] Very long module paths no longer break a run: page titles are capped at 200 characters with a short hash so Confluence accepts them and dry-run file names fit
 
 - [x] Pages no longer fail in Confluence when the Markdown converter leaks an internal placeholder character into image alt text

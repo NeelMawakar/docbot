@@ -31,6 +31,25 @@ DEFAULT_EXCLUDE = [
     "*.zip",
     ".env",
     ".env.*",
+    # Private keys and credential files: never send these to Claude or publish them.
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.jks",
+    "*.keystore",
+    "id_rsa",
+    "id_rsa.*",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_ed25519.*",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "credentials.json",
+    "*.tfstate",
+    "*.tfstate.*",
 ]
 
 # Higher values mostly trigger rate limits; the API client already retries those.

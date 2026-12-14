@@ -75,7 +75,7 @@ This repo documents itself with [`.github/workflows/docs.yml`](.github/workflows
 | `model` | `claude-opus-5-5` | Claude model ID |
 | `effort` | `medium` | `low`, `medium`, `high`, `xhigh` or `max`. Higher means more thorough pages, more tokens and slower runs. |
 | `include` | everything | Only document files that match these gitignore-style patterns, for example `src/**, lib/**` |
-| `exclude` | built-in list | Extra patterns to skip, added to the built-in list of lock files, build output, images and `.env` files |
+| `exclude` | built-in list | Extra patterns to skip, added to the built-in list of lock files, build output, images, `.env` files, and private-key and credential files (`*.pem`, `*.key`, `id_rsa`, `.npmrc`, `credentials.json`, Terraform state and similar) |
 | `module-depth` | `1` | `1` gives each top-level folder a page. `2` gives each second-level folder a page. |
 | `max-file-kb` | `200` | Skip files larger than this. A kept file bigger than one request's budget (about 300,000 characters) is split into parts at line breaks and summarized part by part |
 | `concurrency` | `1` | How many modules to document at once, from 1 to 16. Only the Claude requests run in parallel; pages are still published one at a time, in module order. Higher values finish sooner but are more likely to hit API rate limits, which the client retries |
