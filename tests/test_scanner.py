@@ -57,3 +57,24 @@ def test_symlinks_are_not_followed(sample_repo, tmp_path_factory):
     assert "lib/leak.txt" not in paths
     assert "lib/alias.py" not in paths
     assert "lib/math.py" in paths
+
+
+def test_default_exclude_skips_keys_and_credentials(tmp_path):
+    (tmp_path / "app.py").write_text("x = 1\n")
+    (tmp_path / "deploy").mkdir()
+    names = [
+        "server.pem", "tls.key", "store.jks", "id_rsa", "id_ed25519.pub",
+        ".npmrc", "credentials.json", "terraform.tfstate", "terraform.tfstate.backup",
+    ]
+    for n in names:
+        (tmp_path / n).write_text("SECRET\n")
+        (tmp_path / "deploy" / n).write_text("SECRET\n")
+    paths = {f.path for m in scan(tmp_path, [], DEFAULT_EXCLUDE) for f in m.files}
+    assert paths == {"app.py"}
+
+
+def test_default_exclude_keeps_similar_source_names(tmp_path):
+    (tmp_path / "keys.py").write_text("x = 1\n")
+    (tmp_path / "pem_utils.py").write_text("y = 2\n")
+    paths = {f.path for m in scan(tmp_path, [], DEFAULT_EXCLUDE) for f in m.files}
+    assert paths == {"keys.py", "pem_utils.py"}
