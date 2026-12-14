@@ -167,3 +167,13 @@ def test_leaked_markdown_placeholder_never_reaches_the_page():
     out = markdown_to_storage("<![CDATA[&amp;&* ](http://a?b=1&c=2)`](http://a?b=1&c=2)")
     assert "klzzwxh" not in out and "\x02" not in out and "\x03" not in out
     minidom.parseString("<r>" + out + "</r>")
+
+
+def test_overlong_numeric_references_are_shown_as_text():
+    # More than 4300 decimal digits used to raise ValueError and fail the whole page.
+    for ref in ("&#" + "9" * 5000 + ";", "&#x" + "f" * 5000 + ";"):
+        assert markdown_to_storage(f"a {ref} b") == f"<p>a &amp;{ref[1:]} b</p>"
+
+
+def test_numeric_references_with_leading_zeros_still_work():
+    assert markdown_to_storage("&#0000000065; &#x000041;") == "<p>&#0000000065; &#x000041;</p>"
