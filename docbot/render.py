@@ -56,7 +56,12 @@ def _numeric_entity(m: re.Match) -> str:
     """Rewrite an HTML-only entity such as &nbsp; as a number; XML only knows five names."""
     name = m.group(1)
     if name.startswith("#"):
-        code = int(name[2:], 16) if name[1] in "xX" else int(name[1:])
+        digits = name[2:] if name[1] in "xX" else name[1:]
+        # int() refuses more than 4300 decimal digits, and no legal code point needs more
+        # than a few, so an overlong reference is shown as text instead of failing the page.
+        if len(digits.lstrip("0")) > 8:
+            return "&amp;" + m.group(0)[1:]
+        code = int(digits, 16) if name[1] in "xX" else int(digits)
         return m.group(0) if _legal_xml_char(code) else "&amp;" + m.group(0)[1:]
     if name in _XML_ENTITIES:
         return m.group(0)
